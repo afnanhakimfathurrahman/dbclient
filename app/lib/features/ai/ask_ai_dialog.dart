@@ -160,8 +160,10 @@ class _AskAiDialog extends ConsumerStatefulWidget {
 
 class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
   final _instruction = TextEditingController();
-  late bool _useCurrentSql = _hasCurrentSql;
-  late bool _useLastError = _hasLastError;
+  // Off until chosen: the query and error can hold data values (literals,
+  // a duplicate key), which would then go to the provider.
+  bool _useCurrentSql = false;
+  bool _useLastError = false;
 
   bool _busy = false;
   SqlSuggestion? _suggestion;
