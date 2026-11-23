@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ai/ai_client.dart';
 import '../../ai/ai_settings.dart';
+import '../../ai/mongo_assistant.dart';
 import '../../ai/sql_assistant.dart';
 import '../../app/theme.dart';
 import '../../drivers/driver.dart';
@@ -12,6 +13,15 @@ import 'ai_settings_dialog.dart';
 
 /// How to put generated SQL into the editor.
 enum AiInsertMode { atCursor, replaceAll }
+
+/// Asks the model for a query: the request, and the current query and last
+/// error when the user includes them.
+typedef _Suggest = Future<SqlSuggestion> Function(
+  AiClient client,
+  String instruction,
+  String? current,
+  String? error,
+);
 
 /// Asks the configured AI provider for SQL. Returns the SQL to insert and
 /// where, or null. The SQL is never run from here.
@@ -25,13 +35,83 @@ Future<(String sql, AiInsertMode mode)?> showAskAiDialog(
 }) {
   return showDialog<(String, AiInsertMode)>(
     context: context,
-    builder: (_) => _AskAiDialog(
-      connectionId: connectionId,
-      engine: engine,
-      defaultSchema: defaultSchema,
-      currentSql: currentSql,
-      lastError: lastError,
+    builder: (_) => Consumer(
+      builder: (context, ref, _) => _AskAiDialog(
+        language: 'SQL',
+        example: 'e.g. top 10 customers by order total this year',
+        currentSql: currentSql,
+        lastError: lastError,
+        suggest: (client, instruction, current, error) =>
+            SqlAssistant(
+              client,
+              _ProviderSchemaSource(ref, connectionId),
+            ).suggest(
+              SqlRequest(
+                instruction: instruction,
+                engine: engine,
+                defaultSchema: defaultSchema,
+                currentSql: current,
+                lastError: error,
+              ),
+            ),
+      ),
     ),
+  );
+}
+
+/// Like [showAskAiDialog], for mongosh-style statements in [database].
+Future<(String query, AiInsertMode mode)?> showAskMongoAiDialog(
+  BuildContext context, {
+  required String connectionId,
+  required String database,
+  String? currentQuery,
+  String? lastError,
+}) {
+  return showDialog<(String, AiInsertMode)>(
+    context: context,
+    builder: (_) => Consumer(
+      builder: (context, ref, _) => _AskAiDialog(
+        language: 'query',
+        example: 'e.g. 20 newest orders over 100 with their customer',
+        currentSql: currentQuery,
+        lastError: lastError,
+        suggest: (client, instruction, current, error) =>
+            MongoAssistant(
+              client,
+              _ProviderMongoSchemaSource(ref, connectionId, database),
+            ).suggest(
+              MongoRequest(
+                instruction: instruction,
+                database: database,
+                currentQuery: current,
+                lastError: error,
+              ),
+            ),
+      ),
+    ),
+  );
+}
+
+/// Collections and sampled field names through the cached providers the
+/// navigator and autocomplete share.
+class _ProviderMongoSchemaSource implements MongoSchemaSource {
+  _ProviderMongoSchemaSource(this._ref, this._connectionId, this._database);
+
+  final WidgetRef _ref;
+  final String _connectionId;
+  final String _database;
+
+  @override
+  Future<List<String>> collections() async => [
+    for (final c in await _ref.read(
+      collectionsProvider((_connectionId, _database)).future,
+    ))
+      c.name,
+  ];
+
+  @override
+  Future<List<String>> fields(String collection) => _ref.read(
+    collectionFieldsProvider((_connectionId, _database, collection)).future,
   );
 }
 
@@ -58,16 +138,19 @@ class _ProviderSchemaSource implements SchemaSource {
 
 class _AskAiDialog extends ConsumerStatefulWidget {
   const _AskAiDialog({
-    required this.connectionId,
-    required this.engine,
-    this.defaultSchema,
+    required this.language,
+    required this.example,
+    required this.suggest,
     this.currentSql,
     this.lastError,
   });
 
-  final String connectionId;
-  final DatabaseEngine engine;
-  final String? defaultSchema;
+  /// What is generated, for labels: "SQL" or "query".
+  final String language;
+
+  /// Hint text for the request field.
+  final String example;
+  final _Suggest suggest;
   final String? currentSql;
   final String? lastError;
 
@@ -114,17 +197,11 @@ class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
       return;
     }
     try {
-      final suggestion = await SqlAssistant(
+      final suggestion = await widget.suggest(
         client,
-        _ProviderSchemaSource(ref, widget.connectionId),
-      ).suggest(
-        SqlRequest(
-          instruction: instruction,
-          engine: widget.engine,
-          defaultSchema: widget.defaultSchema,
-          currentSql: _useCurrentSql || fixing ? widget.currentSql : null,
-          lastError: fixing ? widget.lastError : null,
-        ),
+        instruction,
+        _useCurrentSql || fixing ? widget.currentSql : null,
+        fixing ? widget.lastError : null,
       );
       if (!mounted || generation != _generation) return;
       setState(() => _suggestion = suggestion);
@@ -214,7 +291,7 @@ class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
                       decoration: InputDecoration(
                         hintText: _useLastError && _hasLastError
                             ? 'Describe the fix, or leave empty to fix the error'
-                            : 'e.g. top 10 customers by order total this year',
+                            : widget.example,
                         isDense: true,
                         suffixIcon: IconButton(
                           tooltip: 'Generate (Enter)',
@@ -300,8 +377,8 @@ class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
                     const SizedBox(height: 12),
                     Text(
                       'Sends your request and schema names to '
-                      '${settings.preset.label}; no row data. Review '
-                      'generated SQL before running it.',
+                      '${settings.preset.label}; no row data. Review the '
+                      'generated ${widget.language} before running it.',
                       style: TextStyle(
                         fontSize: 11,
                         color: scheme.onSurfaceVariant,
@@ -352,7 +429,7 @@ class _SetupPrompt extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'Describe the query you need in plain words and get SQL for '
+            'Describe the query you need in plain words and get it written for '
             'this connection. Choose a provider first: OpenAI, Anthropic, '
             'Gemini, OpenRouter, Groq, DeepSeek, or a local model with '
             'Ollama.',

@@ -9,6 +9,7 @@ import '../../drivers/driver.dart';
 import '../../drivers/mongodb/mongo_json.dart';
 import '../../state/providers.dart';
 import '../../state/workspace_tabs.dart';
+import '../ai/ask_ai_dialog.dart';
 import '../common/running_indicator.dart';
 import '../connections/connection_dialog.dart';
 import '../editor/sql_autocomplete.dart';
@@ -112,9 +113,53 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
     ref.invalidate(collectionsProvider((tab.connectionId, tab.database)));
   }
 
-  void _snack(String message) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(message)));
+  /// Generates statements from a description with the AI assistant and
+  /// puts them in the editor; the user runs them.
+  Future<void> _askAi() async {
+    final config = (ref.read(connectionsProvider).value ?? const [])
+        .where((c) => c.id == tab.connectionId)
+        .firstOrNull;
+    if (config == null) {
+      _snack('This tab\'s connection no longer exists.');
+      return;
+    }
+    // The assistant reads collections and fields, so it needs a connection.
+    final driver = await connectWithPrompt(context, ref, config);
+    if (driver is! DocumentDriver || !mounted) return;
+    final failed = tab.outcomes.where((o) => o.error != null).firstOrNull;
+    final error = switch (failed?.error) {
+      null => null,
+      final DriverException e => e.message,
+      final FormatException e => e.message,
+      final e => '$e',
+    };
+    final result = await showAskMongoAiDialog(
+      context,
+      connectionId: config.id,
+      database: tab.database,
+      currentQuery: tab.currentStatement(),
+      lastError: error == null
+          ? null
+          : 'Statement: ${failed!.statement}\nError: $error',
+    );
+    if (result == null) return;
+    final (query, mode) = result;
+    final controller = tab.controller;
+    switch (mode) {
+      case AiInsertMode.replaceAll:
+        controller.text = query;
+      case AiInsertMode.atCursor:
+        // Keep it apart from the statement around the cursor.
+        final apart =
+            controller.selection.isCollapsed &&
+            controller.text.trim().isNotEmpty;
+        controller.replaceSelection(apart ? '\n$query\n' : query);
+    }
+  }
+
+  void _snack(String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
 
   @override
   Widget build(BuildContext context) {
@@ -210,7 +255,10 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
               style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFF10B981),
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 visualDensity: VisualDensity.compact,
               ),
               icon: running
@@ -259,6 +307,30 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
               onPressed: tab.cancelling ? null : tab.cancel,
             ),
           ],
+          const SizedBox(width: 6),
+          // Icon only on phones, where the toolbar is tight.
+          if (MediaQuery.sizeOf(context).width < 600)
+            IconButton(
+              tooltip: 'Ask AI',
+              icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+              onPressed: running ? null : _askAi,
+            )
+          else
+            Tooltip(
+              message: 'Write a query from a description',
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                label: const Text('Ask AI', style: TextStyle(fontSize: 12)),
+                onPressed: running ? null : _askAi,
+              ),
+            ),
           const Spacer(),
           PopupMenuButton<int>(
             tooltip: 'Documents to show per result',
@@ -409,7 +481,11 @@ class _MongoResultsState extends State<_MongoResults> {
               ),
             ),
             avatar: failed
-                ? Icon(Icons.error_outline_rounded, size: 14, color: scheme.error)
+                ? Icon(
+                    Icons.error_outline_rounded,
+                    size: 14,
+                    color: scheme.error,
+                  )
                 : null,
             selected: i == selected,
             tooltip: outcomes[i].statement,
