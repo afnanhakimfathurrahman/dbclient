@@ -84,6 +84,13 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
     widget.onEditorOpened?.call();
   }
 
+  Future<void> _openSessions(ConnectionConfig config) async {
+    final driver = await connectWithPrompt(context, ref, config);
+    if (driver == null || !mounted) return;
+    ref.read(workspaceTabsProvider.notifier).openSessions(config.id);
+    widget.onEditorOpened?.call();
+  }
+
   Future<void> _disconnect(ConnectionConfig config) async {
     setState(() => _expanded.removeWhere((k) => k.contains(config.id)));
     await ref.read(sessionsProvider.notifier).disconnect(config.id);
@@ -556,12 +563,14 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
           onSelected: (action) => switch (action) {
             'editor' => _openEditor(config),
             // Like mongosh, without a database in the connection: "test".
-            'mongoEditor' => ref
-                .read(workspaceTabsProvider.notifier)
-                .openMongoEditor(
-                  config.id,
-                  config.database.isEmpty ? 'test' : config.database,
-                ),
+            'mongoEditor' =>
+              ref
+                  .read(workspaceTabsProvider.notifier)
+                  .openMongoEditor(
+                    config.id,
+                    config.database.isEmpty ? 'test' : config.database,
+                  ),
+            'sessions' => _openSessions(config),
             'connect' => _toggleConnection(config),
             'disconnect' => _disconnect(config),
             'refresh' => _refresh(config),
@@ -574,6 +583,11 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
               const PopupMenuItem(
                 value: 'editor',
                 child: Text('New SQL editor'),
+              ),
+            if (config.engine.family == EngineFamily.relational)
+              const PopupMenuItem(
+                value: 'sessions',
+                child: Text('Sessions & locks'),
               ),
             if (config.engine.family == EngineFamily.document)
               const PopupMenuItem(

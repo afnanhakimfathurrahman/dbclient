@@ -27,6 +27,8 @@ class MySqlDriver implements SqlDriver {
     SqlFeature.routines,
     SqlFeature.rowEditing,
     SqlFeature.transactions,
+    SqlFeature.sessions,
+    SqlFeature.locks,
   };
 
   @override
@@ -158,6 +160,187 @@ class MySqlDriver implements SqlDriver {
           _running = false;
         }
       });
+
+  /// Rows are passed on as they are decoded and not kept. mysql_client can't
+  /// pause the socket, so if [onRow] is slower than the network the rows in
+  /// between wait in its buffer.
+  @override
+  Future<int> executeStream(
+    String sql, {
+    required void Function(List<ResultColumn> columns) onColumns,
+    required FutureOr<void> Function(List<Object?> row) onRow,
+  }) => _guard(() async {
+    _running = true;
+    Future<void>? cancelling;
+    try {
+      final result = await _queryConn.execute(sql, null, true);
+      final columns = result.cols.toList();
+      onColumns([
+        for (final column in columns)
+          ResultColumn(
+            name: column.name,
+            dataType: _typeName(column.type.intVal),
+          ),
+      ]);
+      var count = 0;
+      (Object, StackTrace)? failure;
+      try {
+        await for (final row in result.rowsStream) {
+          // After a failure, drain what's in flight so the connection
+          // stays usable.
+          if (failure != null) continue;
+          try {
+            await onRow([
+              for (final (i, column) in columns.indexed)
+                _decode(row.colAt(i), column.type.intVal),
+            ]);
+            count++;
+          } catch (e, stack) {
+            failure = (e, stack);
+            cancelling = cancel().catchError((_) {});
+          }
+        }
+      } on MySQLServerException catch (e) {
+        if (!(failure != null && e.errorCode == _interrupted)) rethrow;
+      }
+      if (failure case (final error, final stack)) {
+        Error.throwWithStackTrace(error, stack);
+      }
+      return count;
+    } finally {
+      await cancelling;
+      _running = false;
+    }
+  });
+
+  @override
+  Future<List<SessionInfo>> listSessions() async {
+    final rows = await _select(
+      'SELECT id, user, host, coalesce(db, \'\'), command, time, '
+      "coalesce(state, ''), coalesce(info, ''), id = CONNECTION_ID() "
+      'FROM information_schema.processlist '
+      "WHERE command <> 'Daemon' ORDER BY command = 'Sleep', time DESC",
+    );
+    final blockers = <String, Set<String>>{};
+    for (final [waiting, blocking] in await _lockWaits()) {
+      (blockers[waiting!] ??= {}).add(blocking!);
+    }
+    // Metadata lock waits (ALTER behind an open transaction…): blocked by
+    // whoever holds a lock on the same table.
+    final locks = await listLocks();
+    for (final pending in locks.where(
+      (l) => !l.granted && l.type == 'METADATA',
+    )) {
+      for (final held in locks) {
+        if (held.granted &&
+            held.target == pending.target &&
+            held.sessionId != pending.sessionId) {
+          (blockers[pending.sessionId] ??= {}).add(held.sessionId);
+        }
+      }
+    }
+    return [
+      for (final row in rows)
+        SessionInfo(
+          id: row[0]!,
+          user: row[1] ?? '',
+          client: row[2] ?? '',
+          database: row[3]!,
+          state: row[4] == 'Sleep' ? 'idle' : (row[4] ?? ''),
+          duration: Duration(seconds: int.tryParse(row[5] ?? '') ?? 0),
+          waitingOn: row[6]!.startsWith('Waiting') ? row[6]! : '',
+          query: row[7]!,
+          blockedBy: [...?blockers[row[0]]],
+          own: row[8] == '1' || row[0] == '$_queryConnectionId',
+        ),
+    ];
+  }
+
+  /// (waiting, blocking) connection ids of InnoDB row lock waits: MySQL 8
+  /// performance_schema, else the 5.7 / MariaDB information_schema tables.
+  Future<List<List<String?>>> _lockWaits() async {
+    try {
+      return await _select(
+        'SELECT r.processlist_id, b.processlist_id '
+        'FROM performance_schema.data_lock_waits w '
+        'JOIN performance_schema.threads r '
+        '  ON r.thread_id = w.requesting_thread_id '
+        'JOIN performance_schema.threads b '
+        '  ON b.thread_id = w.blocking_thread_id',
+      );
+    } on DriverException {
+      try {
+        return await _select(
+          'SELECT r.trx_mysql_thread_id, b.trx_mysql_thread_id '
+          'FROM information_schema.innodb_lock_waits w '
+          'JOIN information_schema.innodb_trx r '
+          '  ON r.trx_id = w.requesting_trx_id '
+          'JOIN information_schema.innodb_trx b '
+          '  ON b.trx_id = w.blocking_trx_id',
+        );
+      } on DriverException {
+        return const [];
+      }
+    }
+  }
+
+  /// Table metadata locks and InnoDB data locks (MySQL 8); InnoDB's
+  /// contended locks only on 5.7 / MariaDB. Tables the server lacks or the
+  /// user can't read are skipped.
+  @override
+  Future<List<LockInfo>> listLocks() async {
+    Future<List<List<String?>>> tryRows(String sql) async {
+      try {
+        return await _select(sql);
+      } on DriverException {
+        return const [];
+      }
+    }
+
+    final metadata = await tryRows(
+      "SELECT t.processlist_id, 'METADATA', m.lock_type, "
+      "m.lock_status = 'GRANTED', concat(m.object_schema, '.', m.object_name) "
+      'FROM performance_schema.metadata_locks m '
+      'JOIN performance_schema.threads t ON t.thread_id = m.owner_thread_id '
+      "WHERE m.object_type = 'TABLE' AND t.processlist_id <> CONNECTION_ID()",
+    );
+    var data = await tryRows(
+      'SELECT t.processlist_id, l.lock_type, l.lock_mode, '
+      "l.lock_status = 'GRANTED', concat(l.object_schema, '.', l.object_name, "
+      "coalesce(concat(' (', l.index_name, ')'), '')) "
+      'FROM performance_schema.data_locks l '
+      'JOIN performance_schema.threads t ON t.thread_id = l.thread_id',
+    );
+    if (data.isEmpty) {
+      data = await tryRows(
+        'SELECT t.trx_mysql_thread_id, l.lock_type, l.lock_mode, '
+        'w.requested_lock_id IS NULL, l.lock_table '
+        'FROM information_schema.innodb_locks l '
+        'JOIN information_schema.innodb_trx t ON t.trx_id = l.lock_trx_id '
+        'LEFT JOIN information_schema.innodb_lock_waits w '
+        '  ON w.requested_lock_id = l.lock_id',
+      );
+    }
+    return [
+      for (final row in [...metadata, ...data])
+        LockInfo(
+          sessionId: row[0] ?? '',
+          type: row[1] ?? '',
+          mode: row[2] ?? '',
+          granted: row[3] == '1',
+          target: row[4] ?? '',
+        ),
+    ];
+  }
+
+  @override
+  Future<void> killSession(String id, {bool queryOnly = false}) async {
+    final thread = int.parse(id);
+    await _guard(
+      () =>
+          _metaConn.execute(queryOnly ? 'KILL QUERY $thread' : 'KILL $thread'),
+    );
+  }
 
   /// DML runs in one transaction. Note that MySQL commits implicitly around
   /// DDL (CREATE, ALTER…), so schema changes can't be rolled back.

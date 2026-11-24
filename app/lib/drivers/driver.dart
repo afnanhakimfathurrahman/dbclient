@@ -5,6 +5,7 @@
 /// stores [KeyValueDriver]. The UI picks views by [DatabaseEngine.family].
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'sql_dialect.dart';
@@ -448,6 +449,81 @@ enum SqlFeature {
 
   /// [SqlDriver.executeAll] is atomic.
   transactions,
+
+  /// [SqlDriver.listSessions] and [SqlDriver.killSession].
+  sessions,
+
+  /// [SqlDriver.listLocks], and which session blocks which.
+  locks,
+}
+
+/// A connection to the server (or, on ClickHouse, a running query) as the
+/// session manager lists it.
+class SessionInfo {
+  const SessionInfo({
+    required this.id,
+    this.user = '',
+    this.database = '',
+    this.client = '',
+    this.application = '',
+    this.state = '',
+    this.waitingOn = '',
+    this.query = '',
+    this.duration,
+    this.blockedBy = const [],
+    this.own = false,
+  });
+
+  /// What [SqlDriver.killSession] takes: a backend pid, thread id or query
+  /// id.
+  final String id;
+  final String user;
+  final String database;
+
+  /// Client address, or `local` for a socket.
+  final String client;
+  final String application;
+
+  /// `active`, `idle`, `idle in transaction`… as the server words it.
+  final String state;
+
+  /// What the session waits for (a lock type, an event), if anything.
+  final String waitingOn;
+
+  /// The running statement, or the last one for idle sessions.
+  final String query;
+
+  /// Time in the current state (or the running query).
+  final Duration? duration;
+
+  /// Sessions holding the locks this one waits for.
+  final List<String> blockedBy;
+
+  /// One of this app's own connections to the server.
+  final bool own;
+
+  bool get blocked => blockedBy.isNotEmpty;
+}
+
+/// A lock a session holds ([granted]) or waits for.
+class LockInfo {
+  const LockInfo({
+    required this.sessionId,
+    required this.type,
+    required this.mode,
+    required this.target,
+    required this.granted,
+  });
+
+  final String sessionId;
+
+  /// `relation`, `transactionid`, `RECORD`, `TABLE`, `METADATA`…
+  final String type;
+  final String mode;
+
+  /// What is locked: a table, a row, a transaction.
+  final String target;
+  final bool granted;
 }
 
 abstract class SqlDriver extends DatabaseDriver {
@@ -480,6 +556,29 @@ abstract class SqlDriver extends DatabaseDriver {
   /// is marked [QueryResult.truncated]. The cancel has finished by the time
   /// the returned future completes, so it can't hit the next statement.
   Future<QueryResult> execute(String sql, {int maxRows = 10000});
+
+  /// Runs a single statement and hands every row to [onRow] as it arrives,
+  /// keeping none, so results of any size can be exported. [onColumns] is
+  /// called once, before the first row. While a [Future] returned by
+  /// [onRow] is pending, reading pauses. If [onRow] throws, the statement
+  /// is cancelled on the server and the error rethrown. Returns the number
+  /// of rows.
+  Future<int> executeStream(
+    String sql, {
+    required void Function(List<ResultColumn> columns) onColumns,
+    required FutureOr<void> Function(List<Object?> row) onRow,
+  });
+
+  /// The server's client sessions, with [SessionInfo.blockedBy] filled in
+  /// where [SqlFeature.locks] is supported. Needs [SqlFeature.sessions].
+  Future<List<SessionInfo>> listSessions();
+
+  /// Locks held and awaited by sessions; empty without [SqlFeature.locks].
+  Future<List<LockInfo>> listLocks();
+
+  /// Stops session [id]'s running statement ([queryOnly]) or ends the whole
+  /// session, rolling back its transaction and releasing its locks.
+  Future<void> killSession(String id, {bool queryOnly = false});
 
   /// Runs [statements] in one transaction: either all of them take effect
   /// or, if any fails, none do. Without [SqlFeature.transactions] they run

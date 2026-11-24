@@ -144,9 +144,10 @@ MongoScriptStatement? mongoStatementAt(String script, int cursor) {
 /// Parses one statement. Throws [FormatException] for anything that isn't
 /// `show …`, `use …` or a `db.…` chain, or for bad arguments.
 MongoStatement parseMongoStatement(String statement) {
-  final text = _stripComments(
-    statement,
-  ).trim().replaceFirst(RegExp(r';+$'), '').trim();
+  final text = _stripComments(statement)
+      .trim()
+      .replaceFirst(RegExp(r';+$'), '')
+      .trim();
   if (text.isEmpty) throw const FormatException('Nothing to run');
 
   final show = RegExp(r'^show\s+(\w+)$').firstMatch(text);
@@ -171,7 +172,9 @@ MongoStatement parseMongoStatement(String statement) {
       return _collectionCall(args.first as String, calls.sublist(1));
     }
     if (calls.length > 1) {
-      throw FormatException('Unexpected .${calls[1].name} after ${first.name}(…)');
+      throw FormatException(
+        'Unexpected .${calls[1].name} after ${first.name}(…)',
+      );
     }
     return MongoDbCall(first.name, _args(first));
   }
@@ -195,12 +198,9 @@ MongoCollectionCall _collectionCall(String collection, List<MongoCall> calls) {
   for (final c in rest) {
     if (!c.isCall) throw FormatException('Unexpected .${c.name}');
   }
-  return MongoCollectionCall(
-    collection,
-    calls.first.name,
-    _args(calls.first),
-    [for (final c in rest) (c.name, _args(c))],
-  );
+  return MongoCollectionCall(collection, calls.first.name, _args(calls.first), [
+    for (final c in rest) (c.name, _args(c)),
+  ]);
 }
 
 List<Object?> _args(MongoCall call) {
@@ -325,7 +325,9 @@ Future<MongoShellResult> runMongoStatement(
       }, maxDocuments);
       return done(cursor.docs, '${cursor.docs.length} collection(s)');
     case MongoShow(:final what):
-      throw FormatException('show $what is not supported; try show collections');
+      throw FormatException(
+        'show $what is not supported; try show collections',
+      );
     case MongoDbCall(:final method, :final args):
       return _dbCall(driver, database, method, args, maxDocuments, done);
     case final MongoCollectionCall call:
@@ -340,13 +342,12 @@ Future<MongoShellResult> runMongoStatement(
   }
 }
 
-typedef _Done =
-    MongoShellResult Function(
-      List<Map<String, dynamic>> docs,
-      String summary, {
-      bool hasMore,
-      String? database,
-    });
+typedef _Done = MongoShellResult Function(
+  List<Map<String, dynamic>> docs,
+  String summary, {
+  bool hasMore,
+  String? database,
+});
 
 Future<MongoShellResult> _dbCall(
   DocumentDriver driver,
@@ -379,7 +380,9 @@ Future<MongoShellResult> _dbCall(
       });
       return done(const [], 'Collection $name created');
     case 'stats':
-      return done([await driver.runCommand(database, {'dbStats': 1})], 'ok');
+      return done([
+        await driver.runCommand(database, {'dbStats': 1}),
+      ], 'ok');
     case 'dropDatabase':
       await driver.runCommand(database, {'dropDatabase': 1});
       return done(const [], 'Database $database dropped');
@@ -652,7 +655,10 @@ Future<MongoShellResult> _collectionMethod(
       final reply = await driver.runCommand(database, {
         'delete': c,
         'deletes': [
-          {'q': arg(0, 'the filter'), 'limit': call.method == 'deleteOne' ? 1 : 0},
+          {
+            'q': arg(0, 'the filter'),
+            'limit': call.method == 'deleteOne' ? 1 : 0,
+          },
         ],
       });
       _checkWriteReply(reply);
@@ -667,8 +673,10 @@ Future<MongoShellResult> _collectionMethod(
         'findAndModify': c,
         'query': arg(0, 'the filter'),
         if (delete) 'remove': true else 'update': args.elementAtOrNull(1),
-        if (!delete) 'new': options['returnDocument'] == 'after' ||
-            options['returnNewDocument'] == true,
+        if (!delete)
+          'new':
+              options['returnDocument'] == 'after' ||
+              options['returnNewDocument'] == true,
         for (final key in const ['sort', 'upsert', 'collation', 'hint'])
           if (options.containsKey(key)) key: options[key],
         'fields': ?options['projection'],
@@ -919,7 +927,9 @@ String _stripComments(String text) {
     final start = scanner.pos;
     if (scanner._skipComment()) {
       // Keep line breaks so positions and statement breaks survive.
-      out.write(text.substring(start, scanner.pos).replaceAll(RegExp(r'[^\n]'), ' '));
+      out.write(
+        text.substring(start, scanner.pos).replaceAll(RegExp(r'[^\n]'), ' '),
+      );
       continue;
     }
     if (scanner.skipStringOrComment()) {
@@ -950,7 +960,8 @@ int _nextCode(String text, int from) {
 /// `find(…) ,`.
 bool _endsWithContinuation(String text) {
   final trimmed = text.trimRight();
-  return trimmed.isEmpty || '.,([{=+-*&|?:'.contains(trimmed[trimmed.length - 1]);
+  return trimmed.isEmpty ||
+      '.,([{=+-*&|?:'.contains(trimmed[trimmed.length - 1]);
 }
 
 /// What a new MongoDB editor starts with: a complete find on [collection]

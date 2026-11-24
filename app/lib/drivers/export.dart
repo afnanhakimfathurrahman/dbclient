@@ -91,15 +91,27 @@ class ResultExporter {
     }
   }
 
-  static String toCsv(QueryResult result) {
-    return [
-      result.columns.map((c) => _escapeCsv(c.name)).join(','),
-      for (final row in result.rows)
-        row.map((v) => _escapeCsv(_text(v) ?? '')).join(','),
-    ].join('\n');
+  /// [export] in pieces, row by row; joined, they are the same text. For
+  /// writing to a file without building the whole text in memory.
+  static Iterable<String> exportParts(
+    QueryResult result,
+    ExportFormat format, {
+    String tableName = 'records',
+    SqlDialect dialect = postgresDialect,
+  }) sync* {
+    final writer = ExportWriter(format, tableName: tableName, dialect: dialect);
+    yield writer.begin(result.columns);
+    for (final row in result.rows) {
+      yield writer.row(row);
+    }
+    yield writer.end();
   }
 
-  static String _escapeCsv(String value) {
+  static String toCsv(QueryResult result) =>
+      exportParts(result, ExportFormat.csv).join();
+
+  /// [value] as one CSV field, quoted only when it has to be.
+  static String escapeCsv(String value) {
     if (value.contains(',') ||
         value.contains('"') ||
         value.contains('\n') ||
@@ -150,44 +162,22 @@ class ResultExporter {
     ];
   }
 
-  static String toMarkdown(QueryResult result) {
-    if (result.columns.isEmpty) return '';
-    String cell(String text) => text
-        .replaceAll('|', '\\|')
-        .replaceAll('\r\n', ' ')
-        .replaceAll('\n', ' ')
-        .replaceAll('\r', ' ');
-    return [
-      '| ${result.columns.map((c) => cell(c.name)).join(' | ')} |',
-      '| ${result.columns.map((_) => '---').join(' | ')} |',
-      for (final row in result.rows)
-        '| ${row.map((v) => cell(_text(v) ?? 'NULL')).join(' | ')} |',
-    ].join('\n');
-  }
+  static String toMarkdown(QueryResult result) =>
+      exportParts(result, ExportFormat.markdown).join();
 
-  static String toTsv(QueryResult result) {
-    String cell(String text) => text.replaceAll(RegExp(r'[\t\r\n]+'), ' ');
-    return [
-      result.columns.map((c) => cell(c.name)).join('\t'),
-      for (final row in result.rows)
-        row.map((v) => cell(_text(v) ?? '')).join('\t'),
-    ].join('\n');
-  }
+  static String toTsv(QueryResult result) =>
+      exportParts(result, ExportFormat.tsv).join();
 
   static String toSql(
     QueryResult result, {
     String tableName = 'records',
     SqlDialect dialect = postgresDialect,
-  }) {
-    final columns = result.columns
-        .map((c) => dialect.quoteIdent(c.name))
-        .join(', ');
-    return [
-      for (final row in result.rows)
-        'INSERT INTO $tableName ($columns) VALUES '
-            '(${[for (final (i, v) in row.indexed) _sqlLiteral(v, result.columns[i].dataType, dialect)].join(', ')});',
-    ].join('\n');
-  }
+  }) => exportParts(
+    result,
+    ExportFormat.sql,
+    tableName: tableName,
+    dialect: dialect,
+  ).join();
 
   static String _sqlLiteral(
     Object? value,
@@ -209,4 +199,96 @@ class ResultExporter {
   /// Full, untruncated text of a value; null for SQL NULL.
   static String? _text(Object? value) =>
       formatValue(value, maxBytes: value is Uint8List ? value.length : 64);
+}
+
+/// Builds an export piece by piece, for results that arrive (or are
+/// written) a row at a time: [begin] once with the columns, [row] for each
+/// row, then [end]. Joined, the pieces are [ResultExporter.export]'s text.
+class ExportWriter {
+  ExportWriter(
+    this.format, {
+    this.tableName = 'records',
+    this.dialect = postgresDialect,
+  });
+
+  final ExportFormat format;
+  final String tableName;
+  final SqlDialect dialect;
+
+  List<ResultColumn> _columns = const [];
+  List<String> _names = const [];
+  String _quotedColumns = '';
+  int _rows = 0;
+
+  /// Rows written so far.
+  int get rows => _rows;
+
+  static const _json = JsonEncoder.withIndent('  ');
+
+  static String _markdownCell(String text) => text
+      .replaceAll('|', '\\|')
+      .replaceAll('\r\n', ' ')
+      .replaceAll('\n', ' ')
+      .replaceAll('\r', ' ');
+
+  static String _tsvCell(String text) =>
+      text.replaceAll(RegExp(r'[\t\r\n]+'), ' ');
+
+  String begin(List<ResultColumn> columns) {
+    _columns = columns;
+    switch (format) {
+      case ExportFormat.csv:
+        return columns.map((c) => ResultExporter.escapeCsv(c.name)).join(',');
+      case ExportFormat.tsv:
+        return columns.map((c) => _tsvCell(c.name)).join('\t');
+      case ExportFormat.markdown:
+        if (columns.isEmpty) return '';
+        return '| ${columns.map((c) => _markdownCell(c.name)).join(' | ')} |\n'
+            '| ${columns.map((_) => '---').join(' | ')} |';
+      case ExportFormat.json:
+        _names = ResultExporter._uniqueNames(columns);
+        return '';
+      case ExportFormat.sql:
+        _quotedColumns = columns
+            .map((c) => dialect.quoteIdent(c.name))
+            .join(', ');
+        return '';
+    }
+  }
+
+  String row(List<Object?> row) {
+    final first = _rows++ == 0;
+    String text(Object? v) => ResultExporter._text(v) ?? '';
+    switch (format) {
+      case ExportFormat.csv:
+        return '\n${row.map((v) => ResultExporter.escapeCsv(text(v))).join(',')}';
+      case ExportFormat.tsv:
+        return '\n${row.map((v) => _tsvCell(text(v))).join('\t')}';
+      case ExportFormat.markdown:
+        if (_columns.isEmpty) return '';
+        final cells = row.map(
+          (v) => _markdownCell(ResultExporter._text(v) ?? 'NULL'),
+        );
+        return '\n| ${cells.join(' | ')} |';
+      case ExportFormat.json:
+        final object = {
+          for (var i = 0; i < _names.length; i++)
+            _names[i]: ResultExporter._jsonValue(row[i]),
+        };
+        return '${first ? '[\n  ' : ',\n  '}'
+            '${_json.convert(object).replaceAll('\n', '\n  ')}';
+      case ExportFormat.sql:
+        final values = [
+          for (final (i, v) in row.indexed)
+            ResultExporter._sqlLiteral(v, _columns[i].dataType, dialect),
+        ];
+        return '${first ? '' : '\n'}INSERT INTO $tableName ($_quotedColumns) '
+            'VALUES (${values.join(', ')});';
+    }
+  }
+
+  String end() => switch (format) {
+    ExportFormat.json => _rows == 0 ? '[]' : '\n]',
+    _ => '',
+  };
 }

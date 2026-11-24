@@ -21,7 +21,10 @@ class ClickHouseDriver implements SqlDriver {
   final ConnectionConfig config;
 
   @override
-  Set<SqlFeature> get features => const {SqlFeature.indexes};
+  Set<SqlFeature> get features => const {
+    SqlFeature.indexes,
+    SqlFeature.sessions,
+  };
 
   @override
   SqlDialect get dialect => const ClickHouseDialect();
@@ -95,13 +98,17 @@ class ClickHouseDriver implements SqlDriver {
   }
 
   /// Runs [sql] and returns all rows; for metadata. Named parameters are
-  /// passed as `{name:String}` placeholders.
+  /// passed as `{name:String}` placeholders. With [onRow], rows are handed
+  /// to it as they arrive instead of kept (the result has none), and
+  /// [onColumns] gets the columns first.
   Future<QueryResult> _query(
     String sql, {
     Map<String, String> params = const {},
     bool inSession = false,
     int maxRows = 1 << 30,
     int maxBytes = 1 << 50,
+    void Function(List<ResultColumn> columns)? onColumns,
+    FutureOr<void> Function(List<Object?> row)? onRow,
   }) async {
     final queryId = const Uuid().v4();
     final client = inSession ? _newClient() : (_sharedClient ??= _newClient());
@@ -145,14 +152,28 @@ class ClickHouseDriver implements SqlDriver {
       final lines = response.stream
           .transform(utf8.decoder)
           .transform(const LineSplitter());
-      await for (final line in lines) {
-        if (!parser.add(line)) {
-          // Row or memory limit reached: drop the connection and stop the
-          // query.
-          if (inSession) killing = _kill(queryId);
-          break;
+      var columnsSent = false;
+      try {
+        await for (final line in lines) {
+          if (!parser.add(line)) {
+            // Row or memory limit reached: drop the connection and stop the
+            // query.
+            if (inSession) killing = _kill(queryId);
+            break;
+          }
+          if (onRow == null) continue;
+          if (!columnsSent && parser.columns.isNotEmpty) {
+            onColumns?.call(parser.columns);
+            columnsSent = true;
+          }
+          // Reading waits while [onRow] does: the HTTP body is pulled.
+          if (parser.rows.isNotEmpty) await onRow(parser.rows.removeLast());
         }
+      } catch (_) {
+        if (inSession && onRow != null) killing = _kill(queryId);
+        rethrow;
       }
+      if (onRow != null && !columnsSent) onColumns?.call(parser.columns);
       return QueryResult(
         columns: parser.columns,
         rows: parser.rows,
@@ -213,6 +234,66 @@ class ClickHouseDriver implements SqlDriver {
       inSession: true,
       maxRows: maxRows,
       maxBytes: maxResultBytes,
+    );
+  }
+
+  @override
+  Future<int> executeStream(
+    String sql, {
+    required void Function(List<ResultColumn> columns) onColumns,
+    required FutureOr<void> Function(List<Object?> row) onRow,
+  }) async {
+    if (!_connected) throw const DriverException('Not connected');
+    var count = 0;
+    await _query(
+      sql,
+      inSession: true,
+      // Rows aren't kept, so no budget applies.
+      maxRows: 1 << 62,
+      onColumns: onColumns,
+      onRow: (row) {
+        count++;
+        return onRow(row);
+      },
+    );
+    return count;
+  }
+
+  /// Running queries: HTTP has no lasting sessions, and ClickHouse no row
+  /// locks to wait on.
+  @override
+  Future<List<SessionInfo>> listSessions() async => [
+    for (final row in _rows(
+      await _query(
+        'SELECT query_id, user, toString(address), elapsed, query, '
+        "if(http_user_agent != '', http_user_agent, client_name) "
+        'FROM system.processes WHERE query_id != queryID() '
+        'ORDER BY elapsed DESC',
+      ),
+    ))
+      SessionInfo(
+        id: row[0] as String,
+        user: row[1] as String,
+        client: row[2] as String,
+        state: 'running',
+        duration: Duration(
+          milliseconds: ((row[3] as num).toDouble() * 1000).round(),
+        ),
+        query: row[4] as String,
+        application: row[5] as String,
+        own: row[0] == _runningQueryId,
+      ),
+  ];
+
+  @override
+  Future<List<LockInfo>> listLocks() async => const [];
+
+  /// Only queries exist to stop, so [queryOnly] makes no difference.
+  @override
+  Future<void> killSession(String id, {bool queryOnly = false}) async {
+    await _query(
+      'KILL QUERY WHERE query_id = {id:String} ASYNC',
+      params: {'id': id},
     );
   }
 

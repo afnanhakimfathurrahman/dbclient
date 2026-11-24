@@ -5,7 +5,11 @@ import '../../state/workspace_tabs.dart';
 /// Spinner with a Cancel button, for a tab whose operation has nothing to
 /// show yet.
 class RunningIndicator extends StatelessWidget {
-  const RunningIndicator({super.key, required this.tab, this.label = 'Loading…'});
+  const RunningIndicator({
+    super.key,
+    required this.tab,
+    this.label = 'Loading…',
+  });
 
   final WorkspaceTab tab;
   final String label;

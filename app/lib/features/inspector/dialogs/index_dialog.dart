@@ -157,7 +157,9 @@ class _IndexDialogState extends State<IndexDialog> {
   @override
   Widget build(BuildContext context) {
     return SchemaDialogScaffold(
-      title: widget.isEdit ? 'Edit Index "${widget.existing!.name}"' : 'Add Index',
+      title: widget.isEdit
+          ? 'Edit Index "${widget.existing!.name}"'
+          : 'Add Index',
       subtitle: '${widget.schema}.${widget.table}',
       icon: Icons.key_rounded,
       actionLabel: widget.isEdit ? 'Rename Index' : 'Create Index',
@@ -185,8 +187,9 @@ class _IndexDialogState extends State<IndexDialog> {
                 isDense: true,
                 border: OutlineInputBorder(),
               ),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Index name is required' : null,
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? 'Index name is required'
+                  : null,
             ),
             const SizedBox(height: 14),
 
@@ -207,7 +210,10 @@ class _IndexDialogState extends State<IndexDialog> {
                   onChanged: (v) {
                     _selectedColumns.clear();
                     _selectedColumns.addAll(
-                      v.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty),
+                      v
+                          .split(',')
+                          .map((s) => s.trim())
+                          .where((s) => s.isNotEmpty),
                     );
                     _autoSuggestName();
                     setState(() {});
@@ -220,7 +226,10 @@ class _IndexDialogState extends State<IndexDialog> {
                   children: [
                     for (final col in widget.columns)
                       FilterChip(
-                        label: Text(col.name, style: const TextStyle(fontSize: 12)),
+                        label: Text(
+                          col.name,
+                          style: const TextStyle(fontSize: 12),
+                        ),
                         selected: _selectedColumns.contains(col.name),
                         onSelected: (selected) {
                           setState(() {
@@ -246,10 +255,7 @@ class _IndexDialogState extends State<IndexDialog> {
                 ),
                 items: [
                   for (final m in _methods)
-                    DropdownMenuItem(
-                      value: m,
-                      child: Text(m.toUpperCase()),
-                    ),
+                    DropdownMenuItem(value: m, child: Text(m.toUpperCase())),
                 ],
                 onChanged: (val) {
                   if (val != null) setState(() => _method = val);
@@ -258,7 +264,10 @@ class _IndexDialogState extends State<IndexDialog> {
               const SizedBox(height: 14),
 
               SwitchListTile.adaptive(
-                title: const Text('Unique Index', style: TextStyle(fontSize: 13)),
+                title: const Text(
+                  'Unique Index',
+                  style: TextStyle(fontSize: 13),
+                ),
                 subtitle: const Text(
                   'Enforce uniqueness of indexed values',
                   style: TextStyle(fontSize: 11),
@@ -290,10 +299,7 @@ class _IndexDialogState extends State<IndexDialog> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                SelectableText(
-                  def,
-                  style: monoStyle.copyWith(fontSize: 11.5),
-                ),
+                SelectableText(def, style: monoStyle.copyWith(fontSize: 11.5)),
               ],
             ],
           ],

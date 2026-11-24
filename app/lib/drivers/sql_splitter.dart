@@ -154,3 +154,22 @@ bool _hasCode(String segment) {
   }
   return false;
 }
+
+/// Whether [sql] only reads, so running it again (e.g. to export every row)
+/// changes nothing. Conservative: it must start with a reading keyword and
+/// mention no writing one outside strings and comments, so a query that
+/// merely names a column `update` is refused too.
+bool isReadOnlyQuery(String sql) {
+  final code = sql
+      .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ')
+      .replaceAll(RegExp(r'--[^\n]*'), ' ')
+      .replaceAll(RegExp(r"'(?:[^']|'')*'"), "''")
+      .toLowerCase();
+  final first = RegExp(r'^[\s(]*([a-z]+)').firstMatch(code)?.group(1);
+  const reading = {'select', 'with', 'values', 'table', 'show', 'explain'};
+  if (!reading.contains(first)) return false;
+  return !RegExp(
+    r'\b(insert|update|delete|merge|upsert|replace|into|truncate|drop|alter|'
+    r'create|grant|revoke|call|exec|execute|do|copy|analyze|lock|set)\b',
+  ).hasMatch(code);
+}

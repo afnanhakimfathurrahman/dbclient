@@ -939,6 +939,15 @@ class _DataPageState extends State<_DataPage> {
                           tab.object.name,
                         ),
                         fileName: tab.object.name,
+                        // Lets the dialog offer every row, not just the
+                        // loaded page.
+                        sql: buildSelectSql(
+                          widget.dialect,
+                          tab.object.schema,
+                          tab.object.name,
+                          filter: tab.filter,
+                          limit: null,
+                        ),
                       ),
                     ),
             ),
@@ -1101,9 +1110,8 @@ class _FilterBarState extends State<_FilterBar> {
   Iterable<SqlSuggestion> _options(TextEditingValue value) {
     final cursor = value.selection.baseOffset;
     final complete = widget.complete;
-    final completion = complete == null ||
-            !value.selection.isCollapsed ||
-            cursor < 0
+    final completion =
+        complete == null || !value.selection.isCollapsed || cursor < 0
         ? null
         : complete(value.text, cursor);
     _completion = completion;
@@ -1184,59 +1192,57 @@ class _FilterBarState extends State<_FilterBar> {
               },
               optionsViewBuilder: (context, onSelected, options) =>
                   _SuggestionList(options: options, onSelected: onSelected),
-              fieldViewBuilder: (context, _, _, onFieldSubmitted) =>
-                  TextField(
-                    controller: _controller,
-                    focusNode: _focus,
-                    enabled: widget.enabled,
-                    style: monoStyle.copyWith(fontSize: 12),
-                    textInputAction: TextInputAction.search,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText:
-                          "WHERE condition, e.g. id > 10 AND name LIKE 'A%' "
-                          'ORDER BY id DESC',
-                      hintStyle: TextStyle(
-                        fontSize: 12,
-                        color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      suffixIconConstraints: const BoxConstraints(
-                        minWidth: 28,
-                        minHeight: 24,
-                      ),
-                      suffixIcon: ListenableBuilder(
-                        listenable: _controller,
-                        builder: (context, _) =>
-                            _controller.text.isEmpty && !active
-                            ? const SizedBox.shrink()
-                            : IconButton(
-                                tooltip: 'Clear filter',
-                                visualDensity: VisualDensity.compact,
-                                padding: EdgeInsets.zero,
-                                iconSize: 15,
-                                icon: const Icon(Icons.close_rounded),
-                                onPressed: widget.enabled
-                                    ? () {
-                                        _controller.clear();
-                                        if (active) _apply('');
-                                      }
-                                    : null,
-                              ),
-                      ),
-                    ),
-                    // Enter picks a suggestion while they show, else applies.
-                    onSubmitted: (text) {
-                      if (_shownOptions > 0) {
-                        onFieldSubmitted();
-                      } else {
-                        _apply(text);
-                      }
-                    },
+              fieldViewBuilder: (context, _, _, onFieldSubmitted) => TextField(
+                controller: _controller,
+                focusNode: _focus,
+                enabled: widget.enabled,
+                style: monoStyle.copyWith(fontSize: 12),
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText:
+                      "WHERE condition, e.g. id > 10 AND name LIKE 'A%' "
+                      'ORDER BY id DESC',
+                  hintStyle: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
                   ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  suffixIconConstraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 24,
+                  ),
+                  suffixIcon: ListenableBuilder(
+                    listenable: _controller,
+                    builder: (context, _) => _controller.text.isEmpty && !active
+                        ? const SizedBox.shrink()
+                        : IconButton(
+                            tooltip: 'Clear filter',
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            iconSize: 15,
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: widget.enabled
+                                ? () {
+                                    _controller.clear();
+                                    if (active) _apply('');
+                                  }
+                                : null,
+                          ),
+                  ),
+                ),
+                // Enter picks a suggestion while they show, else applies.
+                onSubmitted: (text) {
+                  if (_shownOptions > 0) {
+                    onFieldSubmitted();
+                  } else {
+                    _apply(text);
+                  }
+                },
+              ),
             ),
           ),
           if (widget.columns.isNotEmpty)

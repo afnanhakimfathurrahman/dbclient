@@ -79,7 +79,9 @@ class _AiSettingsDialogState extends ConsumerState<_AiSettingsDialog> {
     ),
   );
 
-  Future<void> _withClient(Future<void> Function(AiClient client) action) async {
+  Future<void> _withClient(
+    Future<void> Function(AiClient client) action,
+  ) async {
     final client = _client();
     setState(() {
       _busy = true;

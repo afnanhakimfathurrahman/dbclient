@@ -142,14 +142,16 @@ Reply with the SQL in a single ```sql code block, then at most two short sentenc
     // Mentioned tables (also as singular/plural) get their columns first.
     int tableRank(DbObject o) {
       final name = o.name.toLowerCase();
-      final stem = name.endsWith('s') ? name.substring(0, name.length - 1) : name;
+      final stem = name.endsWith('s')
+          ? name.substring(0, name.length - 1)
+          : name;
       return mentioned(name) || mentioned(stem) ? 0 : 1;
     }
 
-    final detailed = ([...tables]
-          ..sort((a, b) => tableRank(a).compareTo(tableRank(b))))
-        .take(maxDetailedTables)
-        .toSet();
+    final detailed =
+        ([...tables]..sort((a, b) => tableRank(a).compareTo(tableRank(b))))
+            .take(maxDetailedTables)
+            .toSet();
 
     final columns = <DbObject, List<ColumnInfo>>{};
     // A few at a time: metadata queries share one connection.
@@ -197,9 +199,8 @@ Reply with the SQL in a single ```sql code block, then at most two short sentenc
   /// Splits a reply into the SQL code block and the explanation around it.
   /// A reply without a code block is taken as SQL.
   static SqlSuggestion parseReply(String reply) {
-    final match = RegExp(
-      r'```[ \t]*([A-Za-z0-9_-]*)[ \t]*\r?\n([\s\S]*?)```',
-    ).firstMatch(reply);
+    final match = RegExp(r'```[ \t]*([A-Za-z0-9_-]*)[ \t]*\r?\n([\s\S]*?)```')
+        .firstMatch(reply);
     if (match == null) {
       return SqlSuggestion(sql: reply.trim(), explanation: '');
     }

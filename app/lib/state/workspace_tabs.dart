@@ -69,7 +69,9 @@ sealed class WorkspaceTab extends ChangeNotifier {
   /// Stops the tab's running operations.
   Future<void> cancel() async {
     if (_scopes.isEmpty) return;
-    final stopping = [for (final s in [..._scopes]) s.cancel()];
+    final stopping = [
+      for (final s in [..._scopes]) s.cancel(),
+    ];
     notifyListeners();
     await Future.wait(stopping);
   }
@@ -314,6 +316,15 @@ class CollectionTab extends WorkspaceTab {
   /// Filter text [_total] was counted for.
   String? _countedFilter;
 
+  /// Re-runs the query behind [page] without paging; set by each run.
+  Stream<Map<String, dynamic>> Function(DocumentDriver driver)? _streamAll;
+
+  /// Every document the last run's query matches, ignoring [skip] and
+  /// [limit], streamed from the cursor (e.g. for export). Null before a
+  /// successful run.
+  Stream<Map<String, dynamic>>? streamAll(DocumentDriver driver) =>
+      _streamAll?.call(driver);
+
   /// Makes the next [run] count again, after documents were added or
   /// removed.
   void recount() => _countedFilter = null;
@@ -352,20 +363,33 @@ class CollectionTab extends WorkspaceTab {
     CancelScope scope, {
     required bool resetSkip,
   }) async {
+    _streamAll = null;
     if (mode == DocumentQueryMode.find) {
       final filterDoc = parseMongoDocument(filter.text, what: 'filter');
+      final projectionDoc = parseMongoDocument(
+        projection.text,
+        what: 'projection',
+      );
+      final sortDoc = parseMongoDocument(sort.text, what: 'sort');
       final page = await scope.guard(
         driver.find(
           database,
           collection,
           filter: filterDoc,
-          projection: parseMongoDocument(projection.text, what: 'projection'),
-          sort: parseMongoDocument(sort.text, what: 'sort'),
+          projection: projectionDoc,
+          sort: sortDoc,
           skip: skip,
           limit: limit,
         ),
       );
       _page = page;
+      _streamAll = (driver) => driver.findStream(
+        database,
+        collection,
+        filter: filterDoc,
+        projection: projectionDoc,
+        sort: sortDoc,
+      );
       // Counting can scan the collection, so paging through the same
       // filter reuses the last count.
       if (resetSkip || _total == null || _countedFilter != filter.text) {
@@ -381,15 +405,13 @@ class CollectionTab extends WorkspaceTab {
           'The pipeline must be an array of stages: [ { \$match: … } ]',
         );
       }
+      final pipelineStages = stages.cast<Map<String, dynamic>>();
       _page = await scope.guard(
-        driver.aggregate(
-          database,
-          collection,
-          stages.cast<Map<String, dynamic>>(),
-          limit: limit,
-        ),
+        driver.aggregate(database, collection, pipelineStages, limit: limit),
       );
       _total = null;
+      _streamAll = (driver) =>
+          driver.aggregateStream(database, collection, pipelineStages);
     }
   }
 
@@ -404,6 +426,73 @@ class CollectionTab extends WorkspaceTab {
       c.dispose();
     }
     super.dispose();
+  }
+}
+
+/// The session manager of a SQL connection: the server's sessions, their
+/// locks and who blocks whom, with kill actions.
+class SessionsTab extends WorkspaceTab {
+  SessionsTab({required this.connectionId});
+
+  @override
+  final String connectionId;
+
+  @override
+  String get title => 'Sessions';
+
+  List<SessionInfo> _sessions = const [];
+  List<SessionInfo> get sessions => _sessions;
+
+  List<LockInfo> _locks = const [];
+  List<LockInfo> get locks => _locks;
+
+  Object? _error;
+  Object? get error => _error;
+
+  DateTime? _loadedAt;
+  DateTime? get loadedAt => _loadedAt;
+
+  bool _loading = false;
+  @override
+  bool get busy => _loading;
+
+  /// Refresh every few seconds while the tab is shown.
+  bool autoRefresh = false;
+
+  /// Sessions others wait for, i.e. holding locks they need.
+  Set<String> get blocking => {for (final s in _sessions) ...s.blockedBy};
+
+  Future<void> refresh(SqlDriver driver) async {
+    if (_loading) return;
+    _loading = true;
+    notifyListeners();
+    try {
+      final sessions = await driver.listSessions();
+      final locks = driver.features.contains(SqlFeature.locks)
+          ? await driver.listLocks()
+          : const <LockInfo>[];
+      _sessions = sessions;
+      _locks = locks;
+      _error = null;
+      _loadedAt = DateTime.now();
+    } on DriverException catch (e) {
+      _error = e;
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Kills session [id] (or only its query), then refreshes.
+  Future<void> kill(
+    SqlDriver driver,
+    String id, {
+    bool queryOnly = false,
+  }) async {
+    await driver.killSession(id, queryOnly: queryOnly);
+    // Termination is asynchronous on the server; give it a moment.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await refresh(driver);
   }
 }
 
@@ -950,6 +1039,18 @@ class WorkspaceTabsNotifier extends Notifier<WorkspaceTabsState> {
       object: object,
       rowLimit: ref.read(dataRowLimitProvider),
     );
+    state = WorkspaceTabsState(tabs: [...state.tabs, tab], activeId: tab.id);
+  }
+
+  /// Opens the session manager of a connection, or switches to it.
+  void openSessions(String connectionId) {
+    for (final tab in state.tabs) {
+      if (tab is SessionsTab && tab.connectionId == connectionId) {
+        activate(tab.id);
+        return;
+      }
+    }
+    final tab = SessionsTab(connectionId: connectionId);
     state = WorkspaceTabsState(tabs: [...state.tabs, tab], activeId: tab.id);
   }
 

@@ -506,6 +506,172 @@ class PostgresDriver implements SqlDriver {
     });
   }
 
+  /// Reads through a server-side cursor, [_fetchSize] rows at a time, so
+  /// only one batch is ever on the client. Inside the user's own
+  /// transaction a savepoint scopes the cursor; otherwise a transaction is
+  /// opened just for it. Statements a cursor can't run (SHOW, DML with
+  /// RETURNING…) fall back to [execute] and its limits.
+  @override
+  Future<int> executeStream(
+    String sql, {
+    required void Function(List<ResultColumn> columns) onColumns,
+    required FutureOr<void> Function(List<Object?> row) onRow,
+  }) async {
+    final conn = _queryConn;
+    final body = sql.trim().replaceFirst(RegExp(r'[\s;]+$'), '');
+    final inUserTx = await _guard(() async {
+      try {
+        await conn.execute('SAVEPOINT $_cursor');
+        return true;
+      } on pg.ServerException catch (e) {
+        // 25P01: not in a transaction block.
+        if (e.code != '25P01') rethrow;
+        await conn.execute('BEGIN');
+        return false;
+      }
+    });
+    Future<void> end({required bool ok}) async {
+      if (inUserTx) {
+        if (!ok) await conn.execute('ROLLBACK TO SAVEPOINT $_cursor');
+        await conn.execute('RELEASE SAVEPOINT $_cursor');
+      } else {
+        await conn.execute(ok ? 'COMMIT' : 'ROLLBACK');
+      }
+    }
+
+    try {
+      await conn.execute('DECLARE $_cursor NO SCROLL CURSOR FOR $body');
+    } on pg.ServerException catch (e) {
+      await end(ok: false).catchError((_) {});
+      // 42601: syntax error, i.e. not a query a cursor can hold.
+      if (e.code != '42601') return _guard<int>(() async => throw e);
+      final result = await execute(sql);
+      onColumns(result.columns);
+      for (final row in result.rows) {
+        await onRow(row);
+      }
+      return result.rows.length;
+    }
+
+    var count = 0;
+    try {
+      List<ResultColumn>? columns;
+      while (true) {
+        final batch = await _guard(
+          () => conn.execute('FETCH $_fetchSize FROM $_cursor'),
+        );
+        if (columns == null) {
+          final resolved = await _guard(() => _resultColumns(batch.schema));
+          onColumns(columns = resolved);
+        }
+        for (final row in batch) {
+          await onRow([for (final value in row) _convert(value)]);
+          count++;
+        }
+        if (batch.length < _fetchSize) break;
+      }
+    } catch (_) {
+      await _guard(() => end(ok: false)).catchError((_) {});
+      rethrow;
+    }
+    await _guard(() => end(ok: true));
+    return count;
+  }
+
+  @override
+  Future<List<SessionInfo>> listSessions() async {
+    final result = await _guard(
+      () => _metaConn.execute('''
+        SELECT pid, coalesce(usename::text, ''), coalesce(datname::text, ''),
+          coalesce(client_addr::text, 'local'), application_name,
+          coalesce(state, ''),
+          coalesce(wait_event_type || ': ' || wait_event, ''),
+          coalesce(query, ''),
+          extract(epoch FROM now() - CASE WHEN state = 'active'
+            THEN query_start ELSE coalesce(state_change, backend_start) END
+          )::float8,
+          array_to_string(pg_blocking_pids(pid), ','),
+          pid = pg_backend_pid()
+        FROM pg_stat_activity
+        WHERE backend_type = 'client backend'
+        ORDER BY state = 'active' DESC, query_start DESC NULLS LAST
+      '''),
+    );
+    return [
+      for (final row in result)
+        SessionInfo(
+          id: '${row[0]}',
+          user: row[1] as String,
+          database: row[2] as String,
+          client: row[3] as String,
+          application: row[4] as String? ?? '',
+          state: row[5] as String,
+          waitingOn: row[6] as String,
+          query: row[7] as String,
+          duration: row[8] == null
+              ? null
+              : Duration(milliseconds: ((row[8] as double) * 1000).round()),
+          blockedBy: [
+            for (final pid in (row[9] as String? ?? '').split(','))
+              if (pid.isNotEmpty) pid,
+          ],
+          own: row[10] == true || row[0] == _queryBackendPid,
+        ),
+    ];
+  }
+
+  @override
+  Future<List<LockInfo>> listLocks() async {
+    final result = await _guard(
+      () => _metaConn.execute('''
+        SELECT l.pid, l.locktype, l.mode, l.granted,
+          CASE
+            WHEN c.oid IS NOT NULL THEN quote_ident(n.nspname) || '.'
+              || quote_ident(c.relname)
+              || CASE WHEN l.locktype = 'tuple'
+                 THEN ' row (' || l.page || ',' || l.tuple || ')' ELSE '' END
+            WHEN l.locktype = 'transactionid'
+              THEN 'transaction ' || l.transactionid
+            WHEN l.locktype = 'virtualxid' THEN 'virtual xid ' || l.virtualxid
+            WHEN l.locktype = 'advisory' THEN 'advisory ' || l.objid
+            ELSE l.locktype
+          END
+        FROM pg_locks l
+        LEFT JOIN pg_class c ON c.oid = l.relation
+        LEFT JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE l.pid IS NOT NULL AND l.pid <> pg_backend_pid()
+        ORDER BY l.granted, l.pid
+      '''),
+    );
+    return [
+      for (final row in result)
+        LockInfo(
+          sessionId: '${row[0]}',
+          type: row[1] as String,
+          mode: row[2] as String,
+          granted: row[3] as bool,
+          target: row[4] as String? ?? '',
+        ),
+    ];
+  }
+
+  @override
+  Future<void> killSession(String id, {bool queryOnly = false}) async {
+    final pid = int.parse(id);
+    final function = queryOnly ? 'pg_cancel_backend' : 'pg_terminate_backend';
+    final result = await _guard(
+      () => _metaConn.execute('SELECT $function($pid)'),
+    );
+    if (result.first.first != true) {
+      throw DriverException(
+        'Session $id is gone, or you lack permission to signal it',
+      );
+    }
+  }
+
+  static const _cursor = 'dbclient_export';
+  static const _fetchSize = 1000;
+
   @override
   Future<void> cancel() => _guard(_cancelBackend);
 

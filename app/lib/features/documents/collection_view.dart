@@ -13,6 +13,7 @@ import '../common/running_indicator.dart';
 import '../connections/connection_dialog.dart';
 import '../results/results_view.dart';
 import 'document_editor_dialog.dart';
+import 'export_documents_dialog.dart';
 import 'json_tree.dart';
 
 enum _DocView {
@@ -397,6 +398,18 @@ class _CollectionViewState extends ConsumerState<CollectionView> {
               onPressed: _insert,
             ),
           ],
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Export (JSON or CSV)',
+            icon: const Icon(Icons.file_download_outlined, size: 18),
+            onPressed: tab.busy || shown == 0
+                ? null
+                : () => showExportDocumentsDialog(
+                    context,
+                    tab: tab,
+                    driver: _driver,
+                  ),
+          ),
           const Spacer(),
           Flexible(
             child: Text(

@@ -24,6 +24,54 @@ String formatMongo(Object? value, {String? indent = '  '}) {
   return out.toString();
 }
 
+/// Converts a decoded BSON value to Relaxed Extended JSON v2 (what
+/// `mongoexport` writes), ready for [jsonEncode]: `{"$oid": "…"}`,
+/// `{"$date": "…"}`, `{"$numberLong": "…"}` and so on.
+Object? toExtendedJson(Object? value) => switch (value) {
+  null || bool() || int() || String() => value,
+  Int64() => {r'$numberLong': '$value'},
+  double() =>
+    value.isFinite
+        ? value
+        : {
+            r'$numberDouble': value.isNaN
+                ? 'NaN'
+                : (value.isNegative ? '-Infinity' : 'Infinity'),
+          },
+  Decimal() => {r'$numberDecimal': '$value'},
+  ObjectId() => {r'$oid': value.oid},
+  DateTime() => {r'$date': value.toUtc().toIso8601String()},
+  Timestamp() => {
+    r'$timestamp': {'t': value.seconds, 'i': value.increment},
+  },
+  UuidValue() => {r'$uuid': value.uuid},
+  BsonBinary() => {
+    r'$binary': {
+      'base64': base64Encode(value.byteList),
+      'subType': value.subType.toRadixString(16).padLeft(2, '0'),
+    },
+  },
+  RegExp() => {
+    r'$regularExpression': {
+      'pattern': value.pattern,
+      'options': [
+        if (!value.isCaseSensitive) 'i',
+        if (value.isMultiLine) 'm',
+        if (value.isDotAll) 's',
+      ].join(),
+    },
+  },
+  JsCode() => {r'$code': value.code},
+  DbRef() => {
+    r'$ref': value.collection,
+    r'$id': toExtendedJson(value.id),
+    if (value.db != null) r'$db': value.db,
+  },
+  Map() => {for (final e in value.entries) '${e.key}': toExtendedJson(e.value)},
+  List() => [for (final v in value) toExtendedJson(v)],
+  _ => '$value',
+};
+
 /// Short single-line text for a value, for grids and tree rows.
 String formatMongoInline(Object? value) => formatMongo(value, indent: null);
 

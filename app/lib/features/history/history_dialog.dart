@@ -48,11 +48,7 @@ class _HistoryDialogState extends ConsumerState<_HistoryDialog> {
               color: scheme.primary.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(6),
             ),
-            child: Icon(
-              Icons.history_rounded,
-              size: 18,
-              color: scheme.primary,
-            ),
+            child: Icon(Icons.history_rounded, size: 18, color: scheme.primary),
           ),
           const SizedBox(width: 10),
           const Text('Query History'),
@@ -70,7 +66,10 @@ class _HistoryDialogState extends ConsumerState<_HistoryDialog> {
                 isDense: true,
                 prefixIcon: const Icon(Icons.search, size: 18),
                 hintText: 'Search queries...',
-                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
               ),
               onChanged: (v) => setState(() {
                 _filter = v.trim();
@@ -91,9 +90,16 @@ class _HistoryDialogState extends ConsumerState<_HistoryDialog> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.history_toggle_off_rounded, size: 36, color: scheme.outline),
+                          Icon(
+                            Icons.history_toggle_off_rounded,
+                            size: 36,
+                            color: scheme.outline,
+                          ),
                           const SizedBox(height: 8),
-                          Text('No queries found', style: TextStyle(color: scheme.onSurfaceVariant)),
+                          Text(
+                            'No queries found',
+                            style: TextStyle(color: scheme.onSurfaceVariant),
+                          ),
                         ],
                       ),
                     );
@@ -106,13 +112,17 @@ class _HistoryDialogState extends ConsumerState<_HistoryDialog> {
                       final isSuccess = e.error == null;
                       return ListTile(
                         dense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
                         onTap: () => Navigator.of(context).pop(e.sql),
                         leading: Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
                             color: isSuccess
-                                ? const Color(0xFF10B981).withValues(alpha: 0.15)
+                                ? const Color(0xFF10B981)
+                                      .withValues(alpha: 0.15)
                                 : scheme.error.withValues(alpha: 0.15),
                             shape: BoxShape.circle,
                           ),
@@ -138,34 +148,60 @@ class _HistoryDialogState extends ConsumerState<_HistoryDialog> {
                             children: [
                               Text(
                                 _formatTime(e.executedAt),
-                                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: scheme.onSurfaceVariant,
+                                ),
                               ),
                               const SizedBox(width: 8),
-                              Text('·', style: TextStyle(color: scheme.outlineVariant)),
+                              Text(
+                                '·',
+                                style: TextStyle(color: scheme.outlineVariant),
+                              ),
                               const SizedBox(width: 8),
                               Text(
                                 '${e.duration.inMilliseconds} ms',
-                                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: scheme.onSurfaceVariant,
+                                ),
                               ),
                               if (e.rowCount != null) ...[
                                 const SizedBox(width: 8),
-                                Text('·', style: TextStyle(color: scheme.outlineVariant)),
+                                Text(
+                                  '·',
+                                  style: TextStyle(
+                                    color: scheme.outlineVariant,
+                                  ),
+                                ),
                                 const SizedBox(width: 8),
                                 Text(
                                   '${e.rowCount} rows',
-                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: scheme.onSurface),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: scheme.onSurface,
+                                  ),
                                 ),
                               ],
                               if (e.error != null) ...[
                                 const SizedBox(width: 8),
-                                Text('·', style: TextStyle(color: scheme.outlineVariant)),
+                                Text(
+                                  '·',
+                                  style: TextStyle(
+                                    color: scheme.outlineVariant,
+                                  ),
+                                ),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
                                     e.error!,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 11, color: scheme.error),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: scheme.error,
+                                    ),
                                   ),
                                 ),
                               ],

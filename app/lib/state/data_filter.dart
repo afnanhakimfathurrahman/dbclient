@@ -18,13 +18,13 @@ String normalizeFilter(String filter) => filter
 
 /// The Data tab query: `SELECT *` from the table, filtered by [filter] (a
 /// WHERE condition, an `ORDER BY …` clause, or a condition followed by
-/// one), at most [limit] rows.
+/// one), at most [limit] rows (every row when null).
 String buildSelectSql(
   SqlDialect dialect,
   String schema,
   String table, {
   String filter = '',
-  required int limit,
+  required int? limit,
 }) {
   final clause = normalizeFilter(filter);
   final buffer = StringBuffer(
@@ -37,8 +37,8 @@ String buildSelectSql(
   } else {
     buffer.write(' ');
   }
-  buffer.write('LIMIT $limit');
-  return buffer.toString();
+  if (limit != null) buffer.write('LIMIT $limit');
+  return buffer.toString().trimRight();
 }
 
 /// `column = value` (or `<>`) for "Filter by value"; NULL uses IS [NOT] NULL.

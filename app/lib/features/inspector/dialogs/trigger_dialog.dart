@@ -273,7 +273,10 @@ class _TriggerDialogState extends State<TriggerDialog> {
 
               if (widget.isEdit) ...[
                 SwitchListTile.adaptive(
-                  title: const Text('Trigger Enabled', style: TextStyle(fontSize: 13)),
+                  title: const Text(
+                    'Trigger Enabled',
+                    style: TextStyle(fontSize: 13),
+                  ),
                   subtitle: Text(
                     _enabled
                         ? 'Trigger is active on events'
@@ -330,7 +333,10 @@ class _TriggerDialogState extends State<TriggerDialog> {
                           border: OutlineInputBorder(),
                         ),
                         items: const [
-                          DropdownMenuItem(value: 'ROW', child: Text('EACH ROW')),
+                          DropdownMenuItem(
+                            value: 'ROW',
+                            child: Text('EACH ROW'),
+                          ),
                           DropdownMenuItem(
                             value: 'STATEMENT',
                             child: Text('EACH STATEMENT'),

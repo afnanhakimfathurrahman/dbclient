@@ -116,10 +116,7 @@ class MongoDriver implements DocumentDriver {
   /// drops them with the client, and the next call reopens the connection.
   @override
   Future<void> cancel() async {
-    final busy = [
-      for (final name in _busy.keys)
-        ?_dbs.remove(name),
-    ];
+    final busy = [for (final name in _busy.keys) ?_dbs.remove(name)];
     for (final db in busy) {
       try {
         await (await db).close();
@@ -206,6 +203,35 @@ class MongoDriver implements DocumentDriver {
       hasMore: docs.length > limit,
     );
   });
+
+  @override
+  Stream<Map<String, dynamic>> findStream(
+    String database,
+    String collection, {
+    Map<String, dynamic> filter = const {},
+    Map<String, dynamic>? projection,
+    Map<String, dynamic>? sort,
+  }) => _streamIn(
+    database,
+    collection,
+    (coll) => coll.modernFind(
+      filter: filter,
+      projection: projection == null || projection.isEmpty
+          ? null
+          : Map<String, Object>.from(projection),
+      sort: sort == null || sort.isEmpty
+          ? null
+          : Map<String, Object>.from(sort),
+    ),
+  );
+
+  @override
+  Stream<Map<String, dynamic>> aggregateStream(
+    String database,
+    String collection,
+    List<Map<String, dynamic>> pipeline,
+  ) =>
+      _streamIn(database, collection, (coll) => coll.modernAggregate(pipeline));
 
   @override
   Future<DocumentPage> aggregate(
@@ -303,9 +329,8 @@ class MongoDriver implements DocumentDriver {
     String database,
     Map<String, dynamic> command,
   ) => _guardIn(database, () async {
-    final reply = await (await _db(
-      database,
-    )).runCommand(command.cast<String, Object>());
+    final reply = await (await _db(database))
+        .runCommand(command.cast<String, Object>());
     if (reply['ok'] != 1) {
       throw DriverException(
         '${reply['errmsg'] ?? 'Command failed'}',
@@ -326,6 +351,29 @@ class MongoDriver implements DocumentDriver {
 
   /// [_guard] for an operation on [database]: its connection is marked in
   /// use meanwhile, and idle ones beyond [_maxOpen] are closed after.
+  /// [_guardIn] for a cursor: the connection stays in use until the stream
+  /// ends or its subscription is cancelled (which closes the cursor).
+  Stream<Map<String, dynamic>> _streamIn(
+    String database,
+    String collection,
+    Stream<Map<String, dynamic>> Function(mongo.DbCollection coll) open,
+  ) async* {
+    _busy[database] = (_busy[database] ?? 0) + 1;
+    if (_dbs.remove(database) case final db?) _dbs[database] = db;
+    StreamIterator<Map<String, dynamic>>? cursor;
+    try {
+      final coll = await _guard(() => _collection(database, collection));
+      cursor = StreamIterator(open(coll));
+      while (await _guard(cursor.moveNext)) {
+        yield cursor.current;
+      }
+    } finally {
+      await cursor?.cancel();
+      if ((_busy[database] = _busy[database]! - 1) == 0) _busy.remove(database);
+      _closeIdle();
+    }
+  }
+
   Future<T> _guardIn<T>(String database, Future<T> Function() body) async {
     _busy[database] = (_busy[database] ?? 0) + 1;
     // Most recently used last.

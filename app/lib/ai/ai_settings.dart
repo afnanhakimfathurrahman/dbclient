@@ -35,9 +35,8 @@ class AiSettingsNotifier extends Notifier<AiSettings?> {
   @override
   AiSettings? build() {
     final prefs = ref.watch(sharedPreferencesProvider);
-    final preset = AiProviderPreset.values.asNameMap()[prefs.getString(
-      _presetKey,
-    )];
+    final preset = AiProviderPreset.values
+        .asNameMap()[prefs.getString(_presetKey)];
     return preset == null ? null : settingsFor(preset);
   }
 

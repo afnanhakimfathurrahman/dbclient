@@ -58,10 +58,7 @@ class LabeledField extends StatelessWidget {
                 ),
               ),
             ],
-            if (trailing != null) ...[
-              const Spacer(),
-              trailing!,
-            ],
+            if (trailing != null) ...[const Spacer(), trailing!],
           ],
         ),
         const SizedBox(height: 6),

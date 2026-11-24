@@ -19,6 +19,7 @@ import '../documents/collection_view.dart';
 import '../documents/mongo_editor_view.dart';
 import '../inspector/inspector_view.dart';
 import '../keyvalue/redis_view.dart';
+import '../sessions/sessions_view.dart';
 import '../results/results_view.dart';
 import 'sql_autocomplete.dart';
 
@@ -53,6 +54,10 @@ class Workspace extends ConsumerWidget {
               tab: active,
             ),
             RedisTab() => RedisView(key: ValueKey(active.id), tab: active),
+            SessionsTab() => SessionsView(
+              key: ValueKey(active.id),
+              tab: active,
+            ),
           },
         ),
       ],
@@ -204,6 +209,7 @@ class _TabChip extends StatelessWidget {
                             CollectionTab() => Icons.data_object_rounded,
                             MongoEditorTab() => Icons.terminal_rounded,
                             RedisTab() => Icons.bolt_rounded,
+                            SessionsTab() => Icons.monitor_heart_outlined,
                             EditorTab() => Icons.terminal_rounded,
                           },
                           size: 14,
@@ -624,7 +630,8 @@ class _EditorViewState extends ConsumerState<EditorView> {
         controller.text = sql;
       case AiInsertMode.atCursor:
         // Keep it apart from the statement around the cursor.
-        final apart = controller.selection.isCollapsed &&
+        final apart =
+            controller.selection.isCollapsed &&
             controller.text.trim().isNotEmpty;
         controller.replaceSelection(apart ? '\n$sql\n' : sql);
     }

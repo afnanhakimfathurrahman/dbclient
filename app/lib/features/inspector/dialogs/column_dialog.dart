@@ -65,7 +65,9 @@ class _ColumnDialogState extends State<ColumnDialog> {
   final TextEditingController _usingController = TextEditingController();
   final _typeFocus = FocusNode();
 
-  late bool _notNull = widget.existing != null ? !widget.existing!.nullable : false;
+  late bool _notNull = widget.existing != null
+      ? !widget.existing!.nullable
+      : false;
   bool _isPrimaryKey = false;
 
   bool _busy = false;
@@ -116,8 +118,7 @@ class _ColumnDialogState extends State<ColumnDialog> {
   }
 
   bool get _typeChanged =>
-      widget.isEdit &&
-      _typeController.text.trim() != widget.existing!.dataType;
+      widget.isEdit && _typeController.text.trim() != widget.existing!.dataType;
 
   String get _sql {
     final name = _nameController.text.trim();
@@ -335,7 +336,10 @@ class _ColumnDialogState extends State<ColumnDialog> {
 
             if (!widget.isEdit) ...[
               SwitchListTile.adaptive(
-                title: const Text('Primary Key', style: TextStyle(fontSize: 13)),
+                title: const Text(
+                  'Primary Key',
+                  style: TextStyle(fontSize: 13),
+                ),
                 subtitle: const Text(
                   'Add PRIMARY KEY constraint on this column',
                   style: TextStyle(fontSize: 11),

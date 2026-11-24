@@ -53,6 +53,15 @@ class ResultsView extends StatelessWidget {
       children: [
         if (outcomes.length > 1 || tab.running)
           _OutcomeBar(tab: tab, selected: index),
+        if (outcome.result case final result?
+            when !outcome.rowsReleased &&
+                result.hasResultSet &&
+                result.rows.isNotEmpty)
+          _ResultHeader(
+            result: result,
+            connectionId: tab.connectionId,
+            sql: outcome.sql,
+          ),
         Expanded(
           child: switch (outcome) {
             StatementOutcome(error: final error?) => _ErrorPanel(
@@ -79,7 +88,11 @@ class ResultsView extends StatelessWidget {
           },
         ),
         if (outcome.result case final result? when !outcome.rowsReleased)
-          _StatusBar(result: result, connectionId: tab.connectionId),
+          _StatusBar(
+            result: result,
+            connectionId: tab.connectionId,
+            sql: outcome.sql,
+          ),
       ],
     );
   }
@@ -158,11 +171,65 @@ class _OutcomeBar extends StatelessWidget {
   }
 }
 
-class _StatusBar extends StatelessWidget {
-  const _StatusBar({required this.result, required this.connectionId});
+/// Above a result grid: the row count and a prominent Export button.
+class _ResultHeader extends StatelessWidget {
+  const _ResultHeader({
+    required this.result,
+    required this.connectionId,
+    required this.sql,
+  });
 
   final QueryResult result;
   final String connectionId;
+  final String sql;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      height: 38,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        border: Border(bottom: BorderSide(color: theme.dividerColor)),
+      ),
+      child: Row(
+        children: [
+          Text(
+            '${result.rows.length} rows'
+            '${result.truncated ? ' (limit reached)' : ''}',
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          ),
+          const Spacer(),
+          FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+            icon: const Icon(Icons.file_download_outlined, size: 16),
+            label: const Text('Export', style: TextStyle(fontSize: 12)),
+            onPressed: () => showExportDialog(
+              context,
+              result: result,
+              connectionId: connectionId,
+              fileName: 'query_result',
+              sql: sql,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusBar extends StatelessWidget {
+  const _StatusBar({
+    required this.result,
+    required this.connectionId,
+    required this.sql,
+  });
+
+  final QueryResult result;
+  final String connectionId;
+  final String sql;
 
   Future<void> _quickExport(BuildContext context, ExportFormat format) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -360,6 +427,7 @@ class _StatusBar extends StatelessWidget {
                   result: result,
                   connectionId: connectionId,
                   fileName: 'query_result',
+                  sql: sql,
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -559,8 +627,11 @@ class _Placeholder extends StatelessWidget {
   }
 }
 
-typedef FilterByValue =
-    void Function(int column, Object? value, {bool exclude});
+typedef FilterByValue = void Function(
+  int column,
+  Object? value, {
+  bool exclude,
+});
 
 /// Virtualized result grid with a pinned header row and row-number column.
 /// Also used by the inspector to show metadata tables.

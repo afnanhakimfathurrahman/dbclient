@@ -60,19 +60,18 @@ class _ConstraintDialogState extends State<ConstraintDialog> {
   late final TextEditingController _nameController = TextEditingController(
     text: widget.existing?.name ?? '',
   );
-  late final TextEditingController _definitionController = TextEditingController(
-    text: widget.existing?.definition ?? '',
-  );
-  late final TextEditingController _expressionController = TextEditingController();
+  late final TextEditingController _definitionController =
+      TextEditingController(text: widget.existing?.definition ?? '');
+  late final TextEditingController _expressionController =
+      TextEditingController();
   late final TextEditingController _refSchemaController = TextEditingController(
     text: widget.schema,
   );
   final TextEditingController _refTableController = TextEditingController();
   final TextEditingController _refColumnsController = TextEditingController();
 
-  late ConstraintKind _kind = widget.existing?.kind ??
-      widget.initialKind ??
-      ConstraintKind.primaryKey;
+  late ConstraintKind _kind =
+      widget.existing?.kind ?? widget.initialKind ?? ConstraintKind.primaryKey;
 
   final Set<String> _selectedColumns = {};
   String _onDelete = 'NO ACTION';
@@ -206,8 +205,8 @@ class _ConstraintDialogState extends State<ConstraintDialog> {
       title: widget.isEdit
           ? 'Edit Constraint "${widget.existing!.name}"'
           : (_kind == ConstraintKind.foreignKey
-              ? 'Add Foreign Key'
-              : 'Add Constraint'),
+                ? 'Add Foreign Key'
+                : 'Add Constraint'),
       subtitle: '${widget.schema}.${widget.table}',
       icon: _kind == ConstraintKind.foreignKey
           ? Icons.link_rounded
@@ -254,13 +253,17 @@ class _ConstraintDialogState extends State<ConstraintDialog> {
             TextFormField(
               controller: _nameController,
               decoration: InputDecoration(
-                labelText: widget.isEdit ? 'Constraint Name *' : 'Constraint Name (Optional)',
+                labelText: widget.isEdit
+                    ? 'Constraint Name *'
+                    : 'Constraint Name (Optional)',
                 hintText: 'e.g. ${widget.table}_pkey',
                 isDense: true,
                 border: const OutlineInputBorder(),
               ),
               validator: widget.isEdit
-                  ? (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null
+                  ? (v) => (v == null || v.trim().isEmpty)
+                        ? 'Name is required'
+                        : null
                   : null,
             ),
             const SizedBox(height: 14),
@@ -275,8 +278,9 @@ class _ConstraintDialogState extends State<ConstraintDialog> {
                   isDense: true,
                   border: OutlineInputBorder(),
                 ),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Definition is required' : null,
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Definition is required'
+                    : null,
               ),
             ] else ...[
               if (_kind != ConstraintKind.check) ...[
@@ -296,7 +300,10 @@ class _ConstraintDialogState extends State<ConstraintDialog> {
                     onChanged: (v) {
                       _selectedColumns.clear();
                       _selectedColumns.addAll(
-                        v.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty),
+                        v
+                            .split(',')
+                            .map((s) => s.trim())
+                            .where((s) => s.isNotEmpty),
                       );
                       setState(() {});
                     },
@@ -308,7 +315,10 @@ class _ConstraintDialogState extends State<ConstraintDialog> {
                     children: [
                       for (final col in widget.columns)
                         FilterChip(
-                          label: Text(col.name, style: const TextStyle(fontSize: 12)),
+                          label: Text(
+                            col.name,
+                            style: const TextStyle(fontSize: 12),
+                          ),
                           selected: _selectedColumns.contains(col.name),
                           onSelected: (selected) {
                             setState(() {
@@ -331,7 +341,8 @@ class _ConstraintDialogState extends State<ConstraintDialog> {
                   maxLines: 2,
                   decoration: const InputDecoration(
                     labelText: 'Check Condition Expression *',
-                    hintText: "e.g. price >= 0, status IN ('draft', 'published')",
+                    hintText:
+                        "e.g. price >= 0, status IN ('draft', 'published')",
                     isDense: true,
                     border: OutlineInputBorder(),
                   ),

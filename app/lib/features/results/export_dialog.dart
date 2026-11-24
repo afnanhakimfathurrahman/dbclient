@@ -13,63 +13,114 @@ import '../../app/theme.dart';
 import '../../drivers/driver.dart';
 import '../../drivers/export.dart';
 import '../../drivers/sql_dialect.dart';
+import '../../drivers/sql_splitter.dart';
 import '../../state/providers.dart';
 
 /// Shows an export dialog with format selection, live preview, copy and
 /// save to file (share sheet on mobile).
 ///
 /// [defaultTableName] is the INSERT target for SQL export, already quoted;
-/// [fileName] is the suggested file name without extension.
+/// [fileName] is the suggested file name without extension. [sql] is the
+/// statement behind [result]: when the result was cut at the row limit and
+/// [sql] only reads, every row can be exported by running it again,
+/// streamed straight to the file.
 Future<void> showExportDialog(
   BuildContext context, {
   required QueryResult result,
   String? defaultTableName,
   String? connectionId,
   String fileName = 'export',
+  String? sql,
 }) {
-  // SQL INSERTs are written in the connection's dialect.
-  final dialect = connectionId == null
-      ? postgresDialect
+  final driver = connectionId == null
+      ? null
       : ProviderScope.containerOf(
-              context,
-              listen: false,
-            ).read(sqlDriverProvider(connectionId))?.dialect ??
-            postgresDialect;
+          context,
+          listen: false,
+        ).read(sqlDriverProvider(connectionId));
   return showDialog<void>(
     context: context,
+    barrierDismissible: false,
     builder: (_) => _ExportDialog(
       result: result,
-      dialect: dialect,
+      // SQL INSERTs are written in the connection's dialect.
+      dialect: driver?.dialect ?? postgresDialect,
       tableName: defaultTableName ?? 'exported_data',
       fileName: fileName,
+      rerun: driver != null && sql != null && isReadOnlyQuery(sql)
+          ? (driver, sql)
+          : null,
     ),
   );
 }
 
-/// Saves the output of [bytes] to a file the user picks (desktop) or hands it
-/// to the share sheet (mobile). On desktop [bytes] runs only once a location
-/// is picked. Returns a message to show, or null if the user cancelled.
+/// Thrown by an export's write when the user cancels it.
+class ExportCancelled implements Exception {
+  const ExportCancelled();
+}
+
+/// Runs [sql] on [driver] and writes every row to [sink] as it arrives
+/// (see [SqlDriver.executeStream]). [onProgress] gets the row count every
+/// few hundred rows; [cancelled] is checked as often. Returns the count.
+Future<int> writeQuery(
+  IOSink sink,
+  SqlDriver driver,
+  String sql,
+  ExportFormat format, {
+  String tableName = 'records',
+  SqlDialect dialect = postgresDialect,
+  void Function(int rows)? onProgress,
+  bool Function()? cancelled,
+}) async {
+  final writer = ExportWriter(format, tableName: tableName, dialect: dialect);
+  final count = await driver.executeStream(
+    sql,
+    onColumns: (columns) => sink.write(writer.begin(columns)),
+    onRow: (row) {
+      sink.write(writer.row(row));
+      if (writer.rows % 500 != 0) return null;
+      if (cancelled?.call() ?? false) throw const ExportCancelled();
+      onProgress?.call(writer.rows);
+      // Waiting for the sink also pauses reading where the driver can.
+      return sink.flush();
+    },
+  );
+  sink.write(writer.end());
+  return count;
+}
+
+/// Streams [write] into a file the user picks (desktop), or into a temporary
+/// file handed to the share sheet (mobile), so a large export never has to
+/// fit in memory. [write] runs only once a location is picked; a file it
+/// fails on is deleted. Returns a message to show, or null if cancelled.
 Future<String?> saveExport(
   BuildContext context, {
-  required Future<Uint8List> Function() bytes,
+  required Future<void> Function(IOSink sink) write,
   required ExportFormat format,
   required String fileName,
 }) async {
   final name = '$fileName.${format.extension}';
   if (Platform.isAndroid || Platform.isIOS) {
     final box = context.findRenderObject() as RenderBox?;
-    final data = await bytes();
-    final result = await SharePlus.instance.share(
-      ShareParams(
-        files: [share.XFile.fromData(data, mimeType: format.mimeType)],
-        fileNameOverrides: [name],
-        // Required on iPad to anchor the share popover.
-        sharePositionOrigin: box == null
-            ? null
-            : box.localToGlobal(Offset.zero) & box.size,
-      ),
-    );
-    return result.status == ShareResultStatus.dismissed ? null : 'Shared $name';
+    final dir = await Directory.systemTemp.createTemp('export');
+    try {
+      final file = File('${dir.path}${Platform.pathSeparator}$name');
+      await _writeFile(file, write);
+      final result = await SharePlus.instance.share(
+        ShareParams(
+          files: [share.XFile(file.path, mimeType: format.mimeType)],
+          // Required on iPad to anchor the share popover.
+          sharePositionOrigin: box == null
+              ? null
+              : box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+      return result.status == ShareResultStatus.dismissed
+          ? null
+          : 'Shared $name';
+    } finally {
+      await dir.delete(recursive: true);
+    }
   }
 
   final location = await getSaveLocation(
@@ -83,8 +134,45 @@ Future<String?> saveExport(
   if (!path.toLowerCase().endsWith('.${format.extension}')) {
     path = '$path.${format.extension}';
   }
-  await File(path).writeAsBytes(await bytes());
+  await _writeFile(File(path), write);
   return 'Saved to $path';
+}
+
+/// Writes [result] to [sink] row by row, so the file's text is never held
+/// in memory whole; pauses every few hundred rows to let the sink drain and
+/// the UI repaint.
+Future<void> writeResult(
+  IOSink sink,
+  QueryResult result,
+  ExportFormat format, {
+  String tableName = 'records',
+  SqlDialect dialect = postgresDialect,
+}) async {
+  var parts = 0;
+  for (final part in ResultExporter.exportParts(
+    result,
+    format,
+    tableName: tableName,
+    dialect: dialect,
+  )) {
+    sink.write(part);
+    if (++parts % 500 == 0) await sink.flush();
+  }
+}
+
+Future<void> _writeFile(
+  File file,
+  Future<void> Function(IOSink sink) write,
+) async {
+  final sink = file.openWrite();
+  try {
+    await write(sink);
+    await sink.close();
+  } catch (_) {
+    await sink.close().catchError((_) {});
+    if (await file.exists()) await file.delete();
+    rethrow;
+  }
 }
 
 class _ExportDialog extends StatefulWidget {
@@ -93,12 +181,16 @@ class _ExportDialog extends StatefulWidget {
     required this.dialect,
     required this.tableName,
     required this.fileName,
+    this.rerun,
   });
 
   final QueryResult result;
   final String tableName;
   final SqlDialect dialect;
   final String fileName;
+
+  /// How to fetch every row of a truncated result; null if it can't be.
+  final (SqlDriver, String)? rerun;
 
   @override
   State<_ExportDialog> createState() => _ExportDialogState();
@@ -121,6 +213,13 @@ class _ExportDialogState extends State<_ExportDialog> {
   bool _copied = false;
   bool _copying = false;
   bool _saving = false;
+
+  /// Export every row by running the query again, not just the loaded ones.
+  bool _allRows = false;
+  bool _cancelled = false;
+  int _written = 0;
+
+  bool get _canExportAll => widget.result.truncated && widget.rerun != null;
 
   /// The target table the preview uses; follows the field after a pause in
   /// typing, so each keystroke doesn't re-export.
@@ -206,25 +305,48 @@ class _ExportDialogState extends State<_ExportDialog> {
   }
 
   Future<void> _save(BuildContext buttonContext) async {
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _cancelled = false;
+      _written = 0;
+    });
     final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     final format = _selectedFormat;
     final tableName = _target(_tableName.text);
+    final rerun = _allRows ? widget.rerun : null;
     try {
       final message = await saveExport(
         buttonContext,
-        bytes: () => ResultExporter.exportBytesInBackground(
-          widget.result,
-          format,
-          tableName: tableName,
-          dialect: widget.dialect,
-        ),
+        write: (sink) => rerun == null
+            ? writeResult(
+                sink,
+                widget.result,
+                format,
+                tableName: tableName,
+                dialect: widget.dialect,
+              )
+            : writeQuery(
+                sink,
+                rerun.$1,
+                rerun.$2,
+                format,
+                tableName: tableName,
+                dialect: widget.dialect,
+                onProgress: (n) {
+                  if (mounted) setState(() => _written = n);
+                },
+                cancelled: () => _cancelled,
+              ),
         format: format,
         fileName: widget.fileName,
       );
       if (message == null || !mounted) return;
-      Navigator.of(context).pop();
+      navigator.pop();
       messenger.showSnackBar(SnackBar(content: Text(message)));
+    } on ExportCancelled {
+      navigator.pop();
+      messenger.showSnackBar(const SnackBar(content: Text('Export cancelled')));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Export failed: $e')));
     } finally {
@@ -288,7 +410,41 @@ class _ExportDialogState extends State<_ExportDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (widget.result.truncated) ...[
+            if (_canExportAll) ...[
+              Text('Rows:', style: theme.textTheme.labelMedium),
+              const SizedBox(height: 8),
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    label: Text('Loaded ($rowCount)'),
+                  ),
+                  const ButtonSegment(
+                    value: true,
+                    label: Text('All rows (runs the query again)'),
+                  ),
+                ],
+                selected: {_allRows},
+                onSelectionChanged: _saving
+                    ? null
+                    : (s) => setState(() => _allRows = s.first),
+              ),
+              if (_allRows) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _saving
+                      ? 'Exported $_written rows…'
+                      : 'Rows are streamed to the file, never all in memory. '
+                            'Copy still takes the loaded rows only.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+            ] else if (widget.result.truncated) ...[
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
@@ -411,12 +567,20 @@ class _ExportDialogState extends State<_ExportDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
-        ),
+        if (_saving && _allRows)
+          TextButton(
+            onPressed: _cancelled
+                ? null
+                : () => setState(() => _cancelled = true),
+            child: const Text('Cancel'),
+          )
+        else
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
         OutlinedButton.icon(
-          onPressed: _copying ? null : _copyToClipboard,
+          onPressed: _copying || _saving || _allRows ? null : _copyToClipboard,
           icon: _copying
               ? const SizedBox.square(
                   dimension: 14,

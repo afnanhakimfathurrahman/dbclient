@@ -295,8 +295,10 @@ ThemeData buildThemeForPreset(AppThemePreset preset) {
       indicatorSize: TabBarIndicatorSize.tab,
       dividerColor: scheme.outlineVariant,
       labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-      unselectedLabelStyle:
-          const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+      unselectedLabelStyle: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+      ),
     ),
     // Material's default "off" colors (surfaceContainerHighest + outline)
     // match our dialog backgrounds, which made off switches nearly
@@ -339,10 +341,14 @@ ThemeData buildThemeForPreset(AppThemePreset preset) {
         color: isDark ? const Color(0xFF252526) : const Color(0xFF0F172A),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
-            color: isDark ? const Color(0xFF3C3C3C) : const Color(0xFFE5E5E5)),
+          color: isDark ? const Color(0xFF3C3C3C) : const Color(0xFFE5E5E5),
+        ),
         boxShadow: const [
           BoxShadow(
-              color: Color(0x33000000), blurRadius: 4, offset: Offset(0, 2)),
+            color: Color(0x33000000),
+            blurRadius: 4,
+            offset: Offset(0, 2),
+          ),
         ],
       ),
       textStyle: const TextStyle(

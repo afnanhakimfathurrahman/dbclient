@@ -26,6 +26,47 @@ void main() {
     [3, null, null],
   ]);
 
+  test('exportParts joined is the same text as export, for every format', () {
+    final nested = _result(
+      const [
+        ResultColumn(name: 'id', dataType: 'int4'),
+        ResultColumn(name: 'id', dataType: 'int4'),
+        ResultColumn(name: 'doc', dataType: 'jsonb'),
+      ],
+      const [
+        [
+          1,
+          2,
+          {
+            'a': [1, 2],
+            'b': 'x\ny',
+          },
+        ],
+        [3, 4, null],
+      ],
+    );
+    expect(
+      ResultExporter.toMarkdown(
+        _result(
+          const [ResultColumn(name: 'a|b', dataType: 'text')],
+          const [
+            ['x|y'],
+          ],
+        ),
+      ),
+      '| a\\|b |\n| --- |\n| x\\|y |',
+    );
+    for (final r in [result, nested, _result(columns, const [])]) {
+      for (final format in ExportFormat.values) {
+        expect(
+          ResultExporter.exportParts(r, format).join(),
+          ResultExporter.export(r, format),
+          reason: '$format',
+        );
+      }
+    }
+  });
+
   test('toCsv formats headers and escapes commas', () {
     final csv = ResultExporter.toCsv(result);
     final lines = csv.split('\n');
@@ -37,10 +78,13 @@ void main() {
 
   test('toCsv keeps trailing whitespace and quotes newlines', () {
     final csv = ResultExporter.toCsv(
-      _result(const [ResultColumn(name: 'v', dataType: 'text')], const [
-        ['a\nb'],
-        ['ends with space '],
-      ]),
+      _result(
+        const [ResultColumn(name: 'v', dataType: 'text')],
+        const [
+          ['a\nb'],
+          ['ends with space '],
+        ],
+      ),
     );
     expect(csv, 'v\n"a\nb"\nends with space ');
   });

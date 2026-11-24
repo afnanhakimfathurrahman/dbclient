@@ -295,4 +295,102 @@ void main() {
     }
     expect(checked, greaterThan(0));
   }, skip: skip);
+
+  test('executeStream reads past the row limit through a cursor', () async {
+    const sql =
+        'SELECT g AS n, md5(g::text) AS h FROM generate_series(1, 25000) g';
+    List<ResultColumn>? columns;
+    var sum = 0;
+    final count = await driver.executeStream(
+      sql,
+      onColumns: (c) => columns = c,
+      onRow: (row) => sum += row[0]! as int,
+    );
+    expect(count, 25000);
+    expect(sum, 25000 * 25001 ~/ 2);
+    expect(columns!.map((c) => c.name), ['n', 'h']);
+
+    // A failing consumer stops it and leaves the connection usable, inside
+    // a user transaction too.
+    for (final inTx in [false, true]) {
+      if (inTx) await driver.execute('BEGIN');
+      await expectLater(
+        driver.executeStream(
+          sql,
+          onColumns: (_) {},
+          onRow: (row) {
+            if (row[0] == 1500) throw StateError('stop');
+          },
+        ),
+        throwsStateError,
+      );
+      expect((await driver.execute('SELECT 1')).rows, [
+        [1],
+      ]);
+      if (inTx) await driver.execute('ROLLBACK');
+    }
+
+    // Statements a cursor can't hold still stream, via execute.
+    final shown = <List<Object?>>[];
+    await driver.executeStream(
+      'SHOW server_version',
+      onColumns: (_) {},
+      onRow: shown.add,
+    );
+    expect(shown, hasLength(1));
+  }, skip: skip);
+
+  test(
+    'sessions: a lock wait shows its blocker, and killing it frees it',
+    () async {
+      final config = ConnectionConfig(
+        id: 'integration-blocker',
+        name: 'blocker',
+        engine: DatabaseEngine.postgres,
+        host: host!,
+        port: int.parse(env['PG_TEST_PORT'] ?? '5432'),
+        database: env['PG_TEST_DB'] ?? 'postgres',
+        username: env['PG_TEST_USER'] ?? 'postgres',
+        tlsMode: TlsMode.values.byName(env['PG_TEST_TLS'] ?? 'disable'),
+        color: 0,
+        savePassword: false,
+      );
+      final blocker = PostgresDriver(config);
+      final waiter = PostgresDriver(config);
+      await blocker.connect(env['PG_TEST_PASSWORD']);
+      await waiter.connect(env['PG_TEST_PASSWORD']);
+      try {
+        await blocker.execute('BEGIN');
+        await blocker.execute("SELECT pg_advisory_xact_lock(424242)");
+        final waiting = waiter
+            .execute('SELECT pg_advisory_xact_lock(424242)')
+            .then<Object?>((r) => r, onError: (Object e) => e);
+
+        SessionInfo? blocked;
+        for (var i = 0; i < 50 && blocked == null; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          blocked = (await driver.listSessions())
+              .where((s) => s.blocked)
+              .firstOrNull;
+        }
+        expect(blocked, isNotNull);
+        final locks = await driver.listLocks();
+        expect(
+          locks.where((l) => l.type == 'advisory' && !l.granted),
+          isNotEmpty,
+        );
+        expect((await driver.listSessions()).where((s) => s.own), isNotEmpty);
+
+        await driver.killSession(blocked!.blockedBy.single);
+        expect(
+          await waiting.timeout(const Duration(seconds: 10)),
+          isA<QueryResult>(),
+        );
+      } finally {
+        await blocker.close().catchError((_) {});
+        await waiter.close();
+      }
+    },
+    skip: skip,
+  );
 }

@@ -115,9 +115,8 @@ SqlCompletion? completeMongo({
   if (context == _Where.comment) return null;
 
   // getCollection('us|') completes inside the string.
-  final inString = RegExp(
-    r'''getCollection\s*\(\s*['"]([\w.$-]*)$''',
-  ).firstMatch(before);
+  final inString = RegExp(r'''getCollection\s*\(\s*['"]([\w.$-]*)$''')
+      .firstMatch(before);
   if (context == _Where.string) {
     if (inString == null) return null;
     final input = inString.group(1)!;
@@ -208,7 +207,11 @@ SqlCompletion? completeMongo({
   }
   return _result(input, [
     for (final (name, insert) in _values)
-      SqlSuggestion(label: name, insert: insert, kind: SqlSuggestionKind.function),
+      SqlSuggestion(
+        label: name,
+        insert: insert,
+        kind: SqlSuggestionKind.function,
+      ),
   ], limit);
 }
 

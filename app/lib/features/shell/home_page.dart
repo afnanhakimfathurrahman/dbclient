@@ -57,7 +57,11 @@ class _HomePageState extends ConsumerState<HomePage> {
                       color: scheme.primary.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: Icon(Icons.dns_rounded, size: 18, color: scheme.primary),
+                    child: Icon(
+                      Icons.dns_rounded,
+                      size: 18,
+                      color: scheme.primary,
+                    ),
                   ),
                   const SizedBox(width: 8),
                   const Text('DB Client'),
@@ -105,8 +109,10 @@ class _HomePageState extends ConsumerState<HomePage> {
                       SizedBox(width: width, child: const NavigatorPane()),
                       _Splitter(
                         isDragging: _isDraggingSplitter,
-                        onDragStart: () => setState(() => _isDraggingSplitter = true),
-                        onDragEnd: () => setState(() => _isDraggingSplitter = false),
+                        onDragStart: () =>
+                            setState(() => _isDraggingSplitter = true),
+                        onDragEnd: () =>
+                            setState(() => _isDraggingSplitter = false),
                         onDragUpdate: (delta) {
                           setState(() {
                             _navigatorWidth = (width + delta).clamp(
@@ -148,9 +154,7 @@ class _DesktopTopBar extends ConsumerWidget {
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-      ),
+      decoration: BoxDecoration(color: scheme.surfaceContainerLow),
       child: Row(
         children: [
           // Brand Logo & Title
@@ -158,10 +162,7 @@ class _DesktopTopBar extends ConsumerWidget {
             padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [
-                  scheme.primary,
-                  scheme.primary.withValues(alpha: 0.8),
-                ],
+                colors: [scheme.primary, scheme.primary.withValues(alpha: 0.8)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
@@ -174,11 +175,7 @@ class _DesktopTopBar extends ConsumerWidget {
                 ),
               ],
             ),
-            child: const Icon(
-              Icons.dns_rounded,
-              size: 16,
-              color: Colors.white,
-            ),
+            child: const Icon(Icons.dns_rounded, size: 16, color: Colors.white),
           ),
           const SizedBox(width: 8),
           Text(
@@ -388,7 +385,10 @@ class _ThemePicker extends ConsumerWidget {
                 _Swatch(buildThemeForPreset(preset).colorScheme),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(preset.label, style: const TextStyle(fontSize: 13)),
+                  child: Text(
+                    preset.label,
+                    style: const TextStyle(fontSize: 13),
+                  ),
                 ),
                 if (preset == current) ...[
                   const SizedBox(width: 10),
@@ -426,7 +426,10 @@ class _Swatch extends StatelessWidget {
       child: Container(
         width: 7,
         height: 7,
-        decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
+        decoration: BoxDecoration(
+          color: scheme.primary,
+          shape: BoxShape.circle,
+        ),
       ),
     );
   }

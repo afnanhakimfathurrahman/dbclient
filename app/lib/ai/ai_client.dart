@@ -121,7 +121,9 @@ class AiClient {
 
   String get _base {
     final url = endpoint.baseUrl.trim();
-    if (url.isEmpty) throw const AiException('Set a base URL for the provider.');
+    if (url.isEmpty) {
+      throw const AiException('Set a base URL for the provider.');
+    }
     return url.endsWith('/') ? url.substring(0, url.length - 1) : url;
   }
 
@@ -145,7 +147,9 @@ class AiClient {
     return {
       'content-type': 'application/json',
       ...switch (endpoint.protocol) {
-        AiProtocol.openAi => {if (key.isNotEmpty) 'authorization': 'Bearer $key'},
+        AiProtocol.openAi => {
+          if (key.isNotEmpty) 'authorization': 'Bearer $key',
+        },
         AiProtocol.anthropic => {
           'x-api-key': key,
           'anthropic-version': '2023-06-01',
@@ -156,7 +160,10 @@ class AiClient {
   }
 
   /// Sends one system + user turn and returns the reply text.
-  Future<String> complete({required String system, required String user}) async {
+  Future<String> complete({
+    required String system,
+    required String user,
+  }) async {
     final (Uri uri, Map<String, Object?> body) = switch (endpoint.protocol) {
       AiProtocol.openAi => (
         _uri('chat/completions'),

@@ -53,6 +53,24 @@ abstract class DocumentDriver extends DatabaseDriver {
     int limit = 20,
   });
 
+  /// Every document [find] matches, read from the server cursor batch by
+  /// batch, so the whole result is never held in memory. Cancelling the
+  /// subscription closes the cursor.
+  Stream<Map<String, dynamic>> findStream(
+    String database,
+    String collection, {
+    Map<String, dynamic> filter = const {},
+    Map<String, dynamic>? projection,
+    Map<String, dynamic>? sort,
+  });
+
+  /// Every document [pipeline] outputs, streamed like [findStream].
+  Stream<Map<String, dynamic>> aggregateStream(
+    String database,
+    String collection,
+    List<Map<String, dynamic>> pipeline,
+  );
+
   /// Runs an aggregation pipeline, returning at most [limit] documents.
   Future<DocumentPage> aggregate(
     String database,
