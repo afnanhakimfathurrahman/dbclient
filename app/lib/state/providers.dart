@@ -30,6 +30,10 @@ final historyRepositoryProvider = Provider<HistoryRepository>(
   (ref) => HistoryRepository(ref.watch(appDatabaseProvider)),
 );
 
+final savedQueryRepositoryProvider = Provider<SavedQueryRepository>(
+  (ref) => SavedQueryRepository(ref.watch(appDatabaseProvider)),
+);
+
 final connectionsProvider = StreamProvider<List<ConnectionConfig>>(
   (ref) => ref.watch(connectionRepositoryProvider).watchAll(),
 );

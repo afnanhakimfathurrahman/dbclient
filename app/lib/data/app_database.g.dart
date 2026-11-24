@@ -1168,11 +1168,368 @@ class QueryHistoryCompanion extends UpdateCompanion<HistoryRow> {
   }
 }
 
+class $SavedQueriesTable extends SavedQueries
+    with TableInfo<$SavedQueriesTable, SavedQueryRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SavedQueriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _connectionIdMeta = const VerificationMeta(
+    'connectionId',
+  );
+  @override
+  late final GeneratedColumn<String> connectionId = GeneratedColumn<String>(
+    'connection_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES connections (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    connectionId,
+    name,
+    body,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'saved_queries';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SavedQueryRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('connection_id')) {
+      context.handle(
+        _connectionIdMeta,
+        connectionId.isAcceptableOrUnknown(
+          data['connection_id']!,
+          _connectionIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_connectionIdMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SavedQueryRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SavedQueryRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      connectionId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}connection_id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SavedQueriesTable createAlias(String alias) {
+    return $SavedQueriesTable(attachedDatabase, alias);
+  }
+}
+
+class SavedQueryRow extends DataClass implements Insertable<SavedQueryRow> {
+  final int id;
+  final String connectionId;
+  final String name;
+  final String body;
+  final DateTime updatedAt;
+  const SavedQueryRow({
+    required this.id,
+    required this.connectionId,
+    required this.name,
+    required this.body,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['connection_id'] = Variable<String>(connectionId);
+    map['name'] = Variable<String>(name);
+    map['body'] = Variable<String>(body);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  SavedQueriesCompanion toCompanion(bool nullToAbsent) {
+    return SavedQueriesCompanion(
+      id: Value(id),
+      connectionId: Value(connectionId),
+      name: Value(name),
+      body: Value(body),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory SavedQueryRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SavedQueryRow(
+      id: serializer.fromJson<int>(json['id']),
+      connectionId: serializer.fromJson<String>(json['connectionId']),
+      name: serializer.fromJson<String>(json['name']),
+      body: serializer.fromJson<String>(json['body']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'connectionId': serializer.toJson<String>(connectionId),
+      'name': serializer.toJson<String>(name),
+      'body': serializer.toJson<String>(body),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  SavedQueryRow copyWith({
+    int? id,
+    String? connectionId,
+    String? name,
+    String? body,
+    DateTime? updatedAt,
+  }) => SavedQueryRow(
+    id: id ?? this.id,
+    connectionId: connectionId ?? this.connectionId,
+    name: name ?? this.name,
+    body: body ?? this.body,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  SavedQueryRow copyWithCompanion(SavedQueriesCompanion data) {
+    return SavedQueryRow(
+      id: data.id.present ? data.id.value : this.id,
+      connectionId: data.connectionId.present
+          ? data.connectionId.value
+          : this.connectionId,
+      name: data.name.present ? data.name.value : this.name,
+      body: data.body.present ? data.body.value : this.body,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SavedQueryRow(')
+          ..write('id: $id, ')
+          ..write('connectionId: $connectionId, ')
+          ..write('name: $name, ')
+          ..write('body: $body, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, connectionId, name, body, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SavedQueryRow &&
+          other.id == this.id &&
+          other.connectionId == this.connectionId &&
+          other.name == this.name &&
+          other.body == this.body &&
+          other.updatedAt == this.updatedAt);
+}
+
+class SavedQueriesCompanion extends UpdateCompanion<SavedQueryRow> {
+  final Value<int> id;
+  final Value<String> connectionId;
+  final Value<String> name;
+  final Value<String> body;
+  final Value<DateTime> updatedAt;
+  const SavedQueriesCompanion({
+    this.id = const Value.absent(),
+    this.connectionId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.body = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  SavedQueriesCompanion.insert({
+    this.id = const Value.absent(),
+    required String connectionId,
+    required String name,
+    required String body,
+    required DateTime updatedAt,
+  }) : connectionId = Value(connectionId),
+       name = Value(name),
+       body = Value(body),
+       updatedAt = Value(updatedAt);
+  static Insertable<SavedQueryRow> custom({
+    Expression<int>? id,
+    Expression<String>? connectionId,
+    Expression<String>? name,
+    Expression<String>? body,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (connectionId != null) 'connection_id': connectionId,
+      if (name != null) 'name': name,
+      if (body != null) 'body': body,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  SavedQueriesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? connectionId,
+    Value<String>? name,
+    Value<String>? body,
+    Value<DateTime>? updatedAt,
+  }) {
+    return SavedQueriesCompanion(
+      id: id ?? this.id,
+      connectionId: connectionId ?? this.connectionId,
+      name: name ?? this.name,
+      body: body ?? this.body,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (connectionId.present) {
+      map['connection_id'] = Variable<String>(connectionId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SavedQueriesCompanion(')
+          ..write('id: $id, ')
+          ..write('connectionId: $connectionId, ')
+          ..write('name: $name, ')
+          ..write('body: $body, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $ConnectionsTable connections = $ConnectionsTable(this);
   late final $QueryHistoryTable queryHistory = $QueryHistoryTable(this);
+  late final $SavedQueriesTable savedQueries = $SavedQueriesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1180,6 +1537,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     connections,
     queryHistory,
+    savedQueries,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -1189,6 +1547,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('query_history', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'connections',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('saved_queries', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -1243,6 +1608,24 @@ final class $$ConnectionsTableReferences
     ).filter((f) => f.connectionId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_queryHistoryRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$SavedQueriesTable, List<SavedQueryRow>>
+  _savedQueriesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.savedQueries,
+    aliasName: 'connections__id__saved_queries__connection_id',
+  );
+
+  $$SavedQueriesTableProcessedTableManager get savedQueriesRefs {
+    final manager = $$SavedQueriesTableTableManager(
+      $_db,
+      $_db.savedQueries,
+    ).filter((f) => f.connectionId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_savedQueriesRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -1334,6 +1717,31 @@ class $$ConnectionsTableFilterComposer
           }) => $$QueryHistoryTableFilterComposer(
             $db: $db,
             $table: $db.queryHistory,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> savedQueriesRefs(
+    Expression<bool> Function($$SavedQueriesTableFilterComposer f) f,
+  ) {
+    final $$SavedQueriesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.savedQueries,
+      getReferencedColumn: (t) => t.connectionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SavedQueriesTableFilterComposer(
+            $db: $db,
+            $table: $db.savedQueries,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -1485,6 +1893,31 @@ class $$ConnectionsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> savedQueriesRefs<T extends Object>(
+    Expression<T> Function($$SavedQueriesTableAnnotationComposer a) f,
+  ) {
+    final $$SavedQueriesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.savedQueries,
+      getReferencedColumn: (t) => t.connectionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SavedQueriesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.savedQueries,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$ConnectionsTableTableManager
@@ -1500,7 +1933,7 @@ class $$ConnectionsTableTableManager
           $$ConnectionsTableUpdateCompanionBuilder,
           (ConnectionRow, $$ConnectionsTableReferences),
           ConnectionRow,
-          PrefetchHooks Function({bool queryHistoryRefs})
+          PrefetchHooks Function({bool queryHistoryRefs, bool savedQueriesRefs})
         > {
   $$ConnectionsTableTableManager(_$AppDatabase db, $ConnectionsTable table)
     : super(
@@ -1581,37 +2014,61 @@ class $$ConnectionsTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({queryHistoryRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (queryHistoryRefs) db.queryHistory],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (queryHistoryRefs)
-                    await $_getPrefetchedDataByColumns<
-                      ConnectionRow,
-                      $ConnectionsTable,
-                      HistoryRow,
-                      $QueryHistoryTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$ConnectionsTableReferences
-                          ._queryHistoryRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$ConnectionsTableReferences(
-                            db,
-                            table,
-                            p0,
-                          ).queryHistoryRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'connection_id',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({queryHistoryRefs = false, savedQueriesRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (queryHistoryRefs) db.queryHistory,
+                    if (savedQueriesRefs) db.savedQueries,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (queryHistoryRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ConnectionRow,
+                          $ConnectionsTable,
+                          HistoryRow,
+                          $QueryHistoryTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ConnectionsTableReferences
+                              ._queryHistoryRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ConnectionsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).queryHistoryRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'connection_id',
+                          typedResults: items,
+                        ),
+                      if (savedQueriesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ConnectionRow,
+                          $ConnectionsTable,
+                          SavedQueryRow,
+                          $SavedQueriesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ConnectionsTableReferences
+                              ._savedQueriesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ConnectionsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).savedQueriesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'connection_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -1628,7 +2085,7 @@ typedef $$ConnectionsTableProcessedTableManager =
       $$ConnectionsTableUpdateCompanionBuilder,
       (ConnectionRow, $$ConnectionsTableReferences),
       ConnectionRow,
-      PrefetchHooks Function({bool queryHistoryRefs})
+      PrefetchHooks Function({bool queryHistoryRefs, bool savedQueriesRefs})
     >;
 typedef $$QueryHistoryTableCreateCompanionBuilder =
     QueryHistoryCompanion Function({
@@ -1982,6 +2439,316 @@ typedef $$QueryHistoryTableProcessedTableManager =
       HistoryRow,
       PrefetchHooks Function({bool connectionId})
     >;
+typedef $$SavedQueriesTableCreateCompanionBuilder =
+    SavedQueriesCompanion Function({
+      Value<int> id,
+      required String connectionId,
+      required String name,
+      required String body,
+      required DateTime updatedAt,
+    });
+typedef $$SavedQueriesTableUpdateCompanionBuilder =
+    SavedQueriesCompanion Function({
+      Value<int> id,
+      Value<String> connectionId,
+      Value<String> name,
+      Value<String> body,
+      Value<DateTime> updatedAt,
+    });
+
+final class $$SavedQueriesTableReferences
+    extends BaseReferences<_$AppDatabase, $SavedQueriesTable, SavedQueryRow> {
+  $$SavedQueriesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ConnectionsTable _connectionIdTable(_$AppDatabase db) => db
+      .connections
+      .createAlias('saved_queries__connection_id__connections__id');
+
+  $$ConnectionsTableProcessedTableManager get connectionId {
+    final $_column = $_itemColumn<String>('connection_id')!;
+
+    final manager = $$ConnectionsTableTableManager(
+      $_db,
+      $_db.connections,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_connectionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$SavedQueriesTableFilterComposer
+    extends Composer<_$AppDatabase, $SavedQueriesTable> {
+  $$SavedQueriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$ConnectionsTableFilterComposer get connectionId {
+    final $$ConnectionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.connectionId,
+      referencedTable: $db.connections,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ConnectionsTableFilterComposer(
+            $db: $db,
+            $table: $db.connections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SavedQueriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SavedQueriesTable> {
+  $$SavedQueriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$ConnectionsTableOrderingComposer get connectionId {
+    final $$ConnectionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.connectionId,
+      referencedTable: $db.connections,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ConnectionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.connections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SavedQueriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SavedQueriesTable> {
+  $$SavedQueriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  $$ConnectionsTableAnnotationComposer get connectionId {
+    final $$ConnectionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.connectionId,
+      referencedTable: $db.connections,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ConnectionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.connections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SavedQueriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SavedQueriesTable,
+          SavedQueryRow,
+          $$SavedQueriesTableFilterComposer,
+          $$SavedQueriesTableOrderingComposer,
+          $$SavedQueriesTableAnnotationComposer,
+          $$SavedQueriesTableCreateCompanionBuilder,
+          $$SavedQueriesTableUpdateCompanionBuilder,
+          (SavedQueryRow, $$SavedQueriesTableReferences),
+          SavedQueryRow,
+          PrefetchHooks Function({bool connectionId})
+        > {
+  $$SavedQueriesTableTableManager(_$AppDatabase db, $SavedQueriesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SavedQueriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SavedQueriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SavedQueriesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> connectionId = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => SavedQueriesCompanion(
+                id: id,
+                connectionId: connectionId,
+                name: name,
+                body: body,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String connectionId,
+                required String name,
+                required String body,
+                required DateTime updatedAt,
+              }) => SavedQueriesCompanion.insert(
+                id: id,
+                connectionId: connectionId,
+                name: name,
+                body: body,
+                updatedAt: updatedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SavedQueriesTable, SavedQueryRow>(table),
+                  $$SavedQueriesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({connectionId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (connectionId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.connectionId,
+                        referencedTable: $$SavedQueriesTableReferences
+                            ._connectionIdTable(db),
+                        referencedColumn: $$SavedQueriesTableReferences
+                            ._connectionIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SavedQueriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SavedQueriesTable,
+      SavedQueryRow,
+      $$SavedQueriesTableFilterComposer,
+      $$SavedQueriesTableOrderingComposer,
+      $$SavedQueriesTableAnnotationComposer,
+      $$SavedQueriesTableCreateCompanionBuilder,
+      $$SavedQueriesTableUpdateCompanionBuilder,
+      (SavedQueryRow, $$SavedQueriesTableReferences),
+      SavedQueryRow,
+      PrefetchHooks Function({bool connectionId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -1990,4 +2757,6 @@ class $AppDatabaseManager {
       $$ConnectionsTableTableManager(_db, _db.connections);
   $$QueryHistoryTableTableManager get queryHistory =>
       $$QueryHistoryTableTableManager(_db, _db.queryHistory);
+  $$SavedQueriesTableTableManager get savedQueries =>
+      $$SavedQueriesTableTableManager(_db, _db.savedQueries);
 }

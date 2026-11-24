@@ -12,6 +12,7 @@ import '../../state/workspace_tabs.dart';
 import '../ai/ask_ai_dialog.dart';
 import '../common/running_indicator.dart';
 import '../connections/connection_dialog.dart';
+import '../editor/script_files.dart';
 import '../editor/sql_autocomplete.dart';
 import '../editor/workspace.dart';
 import '../results/results_view.dart';
@@ -189,46 +190,47 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
               _RunIntent(script: true),
           SingleActivator(LogicalKeyboardKey.escape): _CancelIntent(),
         },
-        child: ListenableBuilder(
-          listenable: tab,
-          builder: (context, _) => LayoutBuilder(
-            builder: (context, constraints) {
-              const toolbarHeight = 40.0;
-              const dividerHeight = 8.0;
-              final available =
-                  constraints.maxHeight - toolbarHeight - dividerHeight;
-              final editorHeight = (available * _editorFraction).clamp(
-                60.0,
-                (available - 60).clamp(60.0, double.infinity),
-              );
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    height: toolbarHeight,
-                    child: _toolbar(runKey, scriptKey),
-                  ),
-                  SizedBox(
-                    height: editorHeight,
-                    child: SqlEditor(
-                      controller: tab.controller,
-                      completion: _completion,
-                      languageName: 'javascript',
-                      language: langJavascript,
+        child: ScriptShortcuts(
+          tab: tab,
+          child: ListenableBuilder(
+            listenable: tab,
+            builder: (context, _) => LayoutBuilder(
+              builder: (context, constraints) {
+                const toolbarHeight = 40.0;
+                const dividerHeight = 8.0;
+                final available =
+                    constraints.maxHeight - toolbarHeight - dividerHeight;
+                final editorHeight = (available * _editorFraction).clamp(
+                  60.0,
+                  (available - 60).clamp(60.0, double.infinity),
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      height: toolbarHeight,
+                      child: _toolbar(runKey, scriptKey),
                     ),
-                  ),
-                  HorizontalSplitter(
-                    onDragUpdate: (dy) => setState(() {
-                      _editorFraction = ((editorHeight + dy) / available).clamp(
-                        0.1,
-                        0.9,
-                      );
-                    }),
-                  ),
-                  Expanded(child: _MongoResults(tab: tab)),
-                ],
-              );
-            },
+                    SizedBox(
+                      height: editorHeight,
+                      child: SqlEditor(
+                        controller: tab.controller,
+                        completion: _completion,
+                        languageName: 'javascript',
+                        language: langJavascript,
+                      ),
+                    ),
+                    HorizontalSplitter(
+                      onDragUpdate: (dy) => setState(() {
+                        _editorFraction = ((editorHeight + dy) / available)
+                            .clamp(0.1, 0.9);
+                      }),
+                    ),
+                    Expanded(child: _MongoResults(tab: tab)),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -331,6 +333,7 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
                 onPressed: running ? null : _askAi,
               ),
             ),
+          ScriptMenu(tab: tab),
           const Spacer(),
           PopupMenuButton<int>(
             tooltip: 'Documents to show per result',

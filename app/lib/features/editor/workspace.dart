@@ -21,6 +21,7 @@ import '../inspector/inspector_view.dart';
 import '../keyvalue/redis_view.dart';
 import '../sessions/sessions_view.dart';
 import '../results/results_view.dart';
+import 'script_files.dart';
 import 'sql_autocomplete.dart';
 
 /// Editor tabs plus the active tab's editor and results.
@@ -94,7 +95,22 @@ class _TabStrip extends ConsumerWidget {
                     onClose: () async {
                       if (tab is InspectorTab &&
                           tab.hasUnsavedChanges &&
-                          !await _confirmCloseUnsaved(context, tab)) {
+                          !await _confirmCloseUnsaved(
+                            context,
+                            tab.object.name,
+                            'Unsaved row edits will be lost.',
+                          )) {
+                        return;
+                      }
+                      if (tab is SavableScript &&
+                          tab.isSaved &&
+                          tab.modified &&
+                          context.mounted &&
+                          !await _confirmCloseUnsaved(
+                            context,
+                            tab.name,
+                            'Changes since the last save will be lost.',
+                          )) {
                         return;
                       }
                       notifier.close(tab.id);
@@ -110,13 +126,14 @@ class _TabStrip extends ConsumerWidget {
 
   Future<bool> _confirmCloseUnsaved(
     BuildContext context,
-    InspectorTab tab,
+    String name,
+    String message,
   ) async {
     final close = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Close ${tab.object.name}?'),
-        content: const Text('Unsaved row edits will be lost.'),
+        title: Text('Close $name?'),
+        content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -684,53 +701,54 @@ class _EditorViewState extends ConsumerState<EditorView> {
           ),
           SingleActivator(LogicalKeyboardKey.escape): _CancelIntent(),
         },
-        child: ListenableBuilder(
-          listenable: tab,
-          builder: (context, _) => LayoutBuilder(
-            builder: (context, constraints) {
-              const toolbarHeight = 40.0;
-              const dividerHeight = 6.0;
-              final available =
-                  constraints.maxHeight - toolbarHeight - dividerHeight;
-              final editorHeight = (available * _editorFraction).clamp(
-                60.0,
-                (available - 60).clamp(60.0, double.infinity),
-              );
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    height: toolbarHeight,
-                    child: _Toolbar(
-                      tab: tab,
-                      runTooltip: 'Run statement ($runKey)',
-                      scriptTooltip: 'Run script ($scriptKey)',
-                      runKeyText: runKey,
-                      onRun: () => _run(script: false),
-                      onRunScript: () => _run(script: true),
-                      onHistory: _showHistory,
-                      onAskAi: _askAi,
+        child: ScriptShortcuts(
+          tab: tab,
+          child: ListenableBuilder(
+            listenable: tab,
+            builder: (context, _) => LayoutBuilder(
+              builder: (context, constraints) {
+                const toolbarHeight = 40.0;
+                const dividerHeight = 6.0;
+                final available =
+                    constraints.maxHeight - toolbarHeight - dividerHeight;
+                final editorHeight = (available * _editorFraction).clamp(
+                  60.0,
+                  (available - 60).clamp(60.0, double.infinity),
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      height: toolbarHeight,
+                      child: _Toolbar(
+                        tab: tab,
+                        runTooltip: 'Run statement ($runKey)',
+                        scriptTooltip: 'Run script ($scriptKey)',
+                        runKeyText: runKey,
+                        onRun: () => _run(script: false),
+                        onRunScript: () => _run(script: true),
+                        onHistory: _showHistory,
+                        onAskAi: _askAi,
+                      ),
                     ),
-                  ),
-                  SizedBox(
-                    height: editorHeight,
-                    child: SqlEditor(
-                      controller: tab.controller,
-                      completion: _completion,
+                    SizedBox(
+                      height: editorHeight,
+                      child: SqlEditor(
+                        controller: tab.controller,
+                        completion: _completion,
+                      ),
                     ),
-                  ),
-                  HorizontalSplitter(
-                    onDragUpdate: (dy) => setState(() {
-                      _editorFraction = ((editorHeight + dy) / available).clamp(
-                        0.1,
-                        0.9,
-                      );
-                    }),
-                  ),
-                  Expanded(child: ResultsView(tab: tab)),
-                ],
-              );
-            },
+                    HorizontalSplitter(
+                      onDragUpdate: (dy) => setState(() {
+                        _editorFraction = ((editorHeight + dy) / available)
+                            .clamp(0.1, 0.9);
+                      }),
+                    ),
+                    Expanded(child: ResultsView(tab: tab)),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -907,6 +925,7 @@ class _Toolbar extends ConsumerWidget {
             icon: const Icon(Icons.history_rounded, size: 18),
             onPressed: onHistory,
           ),
+          ScriptMenu(tab: tab),
           // Icon only on phones, where the toolbar is tight.
           if (MediaQuery.sizeOf(context).width < 600)
             IconButton(

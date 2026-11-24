@@ -157,3 +157,78 @@ class HistoryRepository {
     _db.queryHistory,
   )..where((h) => h.connectionId.equals(connectionId))).go();
 }
+
+class SavedQuery {
+  const SavedQuery({
+    required this.id,
+    required this.connectionId,
+    required this.name,
+    required this.body,
+    required this.updatedAt,
+  });
+
+  final int id;
+  final String connectionId;
+  final String name;
+  final String body;
+  final DateTime updatedAt;
+}
+
+class SavedQueryRepository {
+  SavedQueryRepository(this._db);
+
+  final AppDatabase _db;
+
+  /// Saves [body] as [name]: updates query [id], or adds a new one when
+  /// [id] is null. Returns the query's id.
+  Future<int> save({
+    int? id,
+    required String connectionId,
+    required String name,
+    required String body,
+  }) async {
+    final row = SavedQueriesCompanion(
+      connectionId: Value(connectionId),
+      name: Value(name),
+      body: Value(body),
+      updatedAt: Value(DateTime.now()),
+    );
+    if (id != null) {
+      final updated = await (_db.update(
+        _db.savedQueries,
+      )..where((q) => q.id.equals(id))).write(row);
+      if (updated > 0) return id;
+    }
+    // New, or deleted since it was opened.
+    return _db.into(_db.savedQueries).insert(row);
+  }
+
+  Future<void> rename(int id, String name) =>
+      (_db.update(_db.savedQueries)..where((q) => q.id.equals(id))).write(
+        SavedQueriesCompanion(name: Value(name)),
+      );
+
+  Future<void> delete(int id) =>
+      (_db.delete(_db.savedQueries)..where((q) => q.id.equals(id))).go();
+
+  Stream<List<SavedQuery>> watch(String connectionId, {String filter = ''}) {
+    final query = _db.select(_db.savedQueries)
+      ..where((q) => q.connectionId.equals(connectionId))
+      ..orderBy([(q) => OrderingTerm.asc(q.name)]);
+    if (filter.isNotEmpty) {
+      query.where((q) => q.name.like('%$filter%') | q.body.like('%$filter%'));
+    }
+    return query.watch().map(
+      (rows) => [
+        for (final r in rows)
+          SavedQuery(
+            id: r.id,
+            connectionId: r.connectionId,
+            name: r.name,
+            body: r.body,
+            updatedAt: r.updatedAt,
+          ),
+      ],
+    );
+  }
+}

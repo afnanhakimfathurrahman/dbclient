@@ -107,6 +107,70 @@ sealed class WorkspaceTab extends ChangeNotifier {
   }
 }
 
+/// A query editor tab that can be saved as a named query in the app or as a
+/// file; tracks whether the text changed since then.
+sealed class SavableScript extends WorkspaceTab {
+  CodeLineEditingController get controller;
+
+  /// Title until the tab is saved, e.g. `Script-3`.
+  String get untitled;
+
+  /// File extension for Save as file, without the dot.
+  String get fileExtension;
+
+  /// The saved query this tab edits, if any.
+  int? get savedQueryId => _savedQueryId;
+  int? _savedQueryId;
+
+  /// The file this tab edits, if any; Save writes here when set.
+  String? get filePath => _filePath;
+  String? _filePath;
+
+  String? _name;
+  String get name => _name ?? untitled;
+
+  bool get isSaved => _savedQueryId != null || _filePath != null;
+
+  /// Edited since it was saved or opened.
+  bool get modified => _modified;
+  bool _modified = false;
+
+  @override
+  String get title => isSaved && _modified ? '$name •' : name;
+
+  CodeLines? _savedLines;
+
+  // Selection changes keep the same CodeLines, so a new instance means an
+  // edit. Only the first edit after a save notifies, not every keystroke.
+  void _onEdit() {
+    if (_modified || identical(controller.codeLines, _savedLines)) return;
+    _modified = true;
+    notifyListeners();
+  }
+
+  void _trackEdits() {
+    _savedLines = controller.codeLines;
+    controller.addListener(_onEdit);
+  }
+
+  /// Records that the current text was saved as [name] to the query
+  /// [queryId] or the file [path].
+  void markSaved({required String name, int? queryId, String? path}) {
+    _name = name;
+    _savedQueryId = queryId;
+    _filePath = path;
+    _savedLines = controller.codeLines;
+    _modified = false;
+    notifyListeners();
+  }
+
+  /// Renames the tab, e.g. after its saved query was renamed.
+  void rename(String name) {
+    _name = name;
+    notifyListeners();
+  }
+}
+
 /// Inspector for one table, view, materialized view or sequence. Caches the
 /// data preview so switching tabs doesn't re-query.
 class InspectorTab extends WorkspaceTab {
@@ -678,19 +742,25 @@ class MongoOutcome {
 
 /// A MongoDB query editor for one database: mongosh-style statements
 /// (`db.users.find({…})`) and the results of the last run.
-class MongoEditorTab extends WorkspaceTab {
+class MongoEditorTab extends SavableScript {
   MongoEditorTab({
-    required this.title,
+    required String title,
     required this.connectionId,
     required this._database,
     String initialText = '',
     this.limit = 50,
-  }) : controller = CodeLineEditingController.fromText(initialText);
+  }) : untitled = title,
+       controller = CodeLineEditingController.fromText(initialText) {
+    _trackEdits();
+  }
 
   @override
-  final String title;
+  final String untitled;
+  @override
+  String get fileExtension => 'js';
   @override
   final String connectionId;
+  @override
   final CodeLineEditingController controller;
 
   /// Documents shown per cursor result, unless a statement asks for fewer.
@@ -808,15 +878,21 @@ class MongoEditorTab extends WorkspaceTab {
 
 /// One SQL editor tab: its text, the connection it targets and the results
 /// of the last run.
-class EditorTab extends WorkspaceTab {
+class EditorTab extends SavableScript {
   EditorTab({
-    required this.title,
+    required String title,
     required this._connectionId,
     String initialText = '',
-  }) : controller = CodeLineEditingController.fromText(initialText);
+  }) : untitled = title,
+       controller = CodeLineEditingController.fromText(initialText) {
+    _trackEdits();
+  }
 
   @override
-  final String title;
+  final String untitled;
+  @override
+  String get fileExtension => 'sql';
+  @override
   final CodeLineEditingController controller;
 
   String _connectionId;
