@@ -69,7 +69,7 @@ All drivers are built in. You can paste a connection URL (for example
 ## Install
 
 Download the file for your system from the
-[latest release](https://github.com/afnanhakimfathurrahman/dbclient/releases/latest).
+[latest release](https://github.com/afnanhakimfathurrahman/dbclient-releases/releases/latest).
 ### Windows 10 / 11 (64-bit)
 
 1. Download `db-client-windows-x64-setup.exe` and run it. It installs for
@@ -109,7 +109,7 @@ iscc /DAppVersion=0.1.0 windows\installer\db-client.iss   # -> build\installer\
 sudo apt install libgtk-3-0 libsecret-1-0 libegl1 libgles2   # Debian / Ubuntu
 sudo dnf install gtk3 libsecret libglvnd-egl libglvnd-gles  # Fedora
 
-curl -LO https://github.com/afnanhakimfathurrahman/dbclient/releases/latest/download/db-client-linux-x64.tar.gz
+curl -LO https://github.com/afnanhakimfathurrahman/dbclient-releases/releases/latest/download/db-client-linux-x64.tar.gz
 tar -xzf db-client-linux-x64.tar.gz -C ~/.local/share
 ~/.local/share/db-client/db_client
 ```
