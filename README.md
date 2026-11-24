@@ -31,7 +31,14 @@ native app, with no account, no cloud and no server in between.
   cell to filter by its value, without writing the full query.
 - **Schema editing.** Dialogs for columns, constraints, indexes and triggers
   that show the SQL before it runs (PostgreSQL).
-- **Export.** Results as CSV, TSV, JSON, Markdown or SQL INSERT statements.
+- **Export.** Query results, table data and MongoDB documents as CSV, TSV,
+  JSON, Markdown or SQL INSERT statements. Choose the loaded rows or every
+  row: a full export runs the query again (read-only queries only) and
+  streams rows to the file, so large tables never have to fit in memory.
+- **Sessions and locks.** Lists the server's sessions with what they run,
+  highlights sessions waiting on locks and the ones blocking them, and
+  cancels a query or kills a session to release its locks (PostgreSQL,
+  MySQL; running queries on ClickHouse).
 - **MongoDB.** A Compass-style document view with an expandable JSON tree;
   edit documents in mongosh syntax and only the changed fields are saved.
 - **MongoDB query editor.** Write native mongosh queries
