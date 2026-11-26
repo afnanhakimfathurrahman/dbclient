@@ -32,6 +32,55 @@ import 'package:http/testing.dart';
 
 void main() {
   group('complete', () {
+    test('sends earlier turns before the new request', () async {
+      const history = [(user: 'q1', assistant: 'a1')];
+      final (openAi, openAiRequests) = clientFor(AiProviderPreset.openRouter, {
+        'choices': [
+          {
+            'message': {'content': 'x'},
+          },
+        ],
+      });
+      await openAi.complete(system: 's', user: 'q2', history: history);
+      expect((jsonDecode(openAiRequests.single.body) as Map)['messages'], [
+        {'role': 'system', 'content': 's'},
+        {'role': 'user', 'content': 'q1'},
+        {'role': 'assistant', 'content': 'a1'},
+        {'role': 'user', 'content': 'q2'},
+      ]);
+
+      final (claude, claudeRequests) = clientFor(AiProviderPreset.anthropic, {
+        'content': [
+          {'type': 'text', 'text': 'x'},
+        ],
+      });
+      await claude.complete(system: 's', user: 'q2', history: history);
+      expect((jsonDecode(claudeRequests.single.body) as Map)['messages'], [
+        {'role': 'user', 'content': 'q1'},
+        {'role': 'assistant', 'content': 'a1'},
+        {'role': 'user', 'content': 'q2'},
+      ]);
+
+      final (gemini, geminiRequests) = clientFor(AiProviderPreset.gemini, {
+        'candidates': [
+          {
+            'content': {
+              'parts': [
+                {'text': 'x'},
+              ],
+            },
+          },
+        ],
+      });
+      await gemini.complete(system: 's', user: 'q2', history: history);
+      final contents =
+          (jsonDecode(geminiRequests.single.body) as Map)['contents'] as List;
+      expect([for (final c in contents) c['role']], ['user', 'model', 'user']);
+      expect(contents[1]['parts'], [
+        {'text': 'a1'},
+      ]);
+    });
+
     test('OpenAI-compatible chat completions', () async {
       final (client, requests) = clientFor(AiProviderPreset.openRouter, {
         'choices': [

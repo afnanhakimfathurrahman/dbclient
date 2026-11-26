@@ -9,6 +9,7 @@ import '../ai/ai_settings_dialog.dart';
 import '../connections/connection_dialog.dart';
 import '../editor/workspace.dart';
 import '../navigator/navigator_pane.dart';
+import 'terms_dialog.dart';
 
 /// App shell: unified top bar, resizable navigator pane, and workspace.
 /// Adapts gracefully to desktop, tablet, and mobile form factors.
@@ -77,6 +78,11 @@ class _HomePageState extends ConsumerState<HomePage> {
                   tooltip: 'AI assistant',
                   icon: const Icon(Icons.auto_awesome_outlined),
                   onPressed: () => showAiSettingsDialog(context),
+                ),
+                IconButton(
+                  tooltip: 'Terms & privacy',
+                  icon: const Icon(Icons.info_outline_rounded),
+                  onPressed: () => showTermsDialog(context),
                 ),
                 const _ThemePicker(),
                 const SizedBox(width: 4),
@@ -291,6 +297,11 @@ class _DesktopTopBar extends ConsumerWidget {
             tooltip: 'AI assistant',
             icon: const Icon(Icons.auto_awesome_outlined, size: 18),
             onPressed: () => showAiSettingsDialog(context),
+          ),
+          IconButton(
+            tooltip: 'Terms & privacy',
+            icon: const Icon(Icons.info_outline_rounded, size: 18),
+            onPressed: () => showTermsDialog(context),
           ),
           const _ThemePicker(iconSize: 18),
         ],

@@ -23,14 +23,7 @@ class ProviderSqlCatalog implements SqlCatalog {
           .firstOrNull;
 
   @override
-  String? get defaultSchema {
-    final config = _config;
-    if (config == null) return null;
-    return switch (config.engine) {
-      DatabaseEngine.postgres => 'public',
-      _ => config.database.isEmpty ? null : config.database,
-    };
-  }
+  String? get defaultSchema => _config?.defaultSchema;
 
   @override
   List<String>? schemas() => _ref.read(schemasProvider(_connectionId)).value;

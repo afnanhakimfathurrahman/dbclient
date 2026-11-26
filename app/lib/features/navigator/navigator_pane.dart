@@ -10,6 +10,7 @@ import '../../drivers/document.dart';
 import '../../drivers/driver.dart';
 import '../../drivers/sql_dialect.dart';
 import '../../drivers/sql_splitter.dart';
+import '../../state/data_filter.dart';
 import '../../state/workspace_tabs.dart';
 import '../../state/providers.dart';
 import '../connections/connection_dialog.dart';
@@ -1130,7 +1131,8 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
       case 'query':
         await _openEditor(
           config,
-          initialText: 'SELECT * FROM ${_qualified(config, object)} LIMIT 100;',
+          initialText:
+              '${buildSelectSql(_dialect(config), object.schema, object.name, limit: 100)};',
         );
       case 'copy':
         await Clipboard.setData(

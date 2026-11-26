@@ -640,6 +640,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "5.0.3"
+  mssql:
+    dependency: "direct main"
+    description:
+      name: mssql
+      sha256: "9909110d1eec0818d098a5276ad28a20f76ea401fba102fbb63f28cbaed446f1"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.2.0"
   mysql_client:
     dependency: "direct main"
     description:
@@ -664,6 +672,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "9.6.2"
+  oracledb:
+    dependency: "direct main"
+    description:
+      name: oracledb
+      sha256: "430045e21ee6064a75a005f4096a5166f4a27f36e335b4c3a17ee19bc5f9b1a7"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.6.0"
   package_config:
     dependency: transitive
     description:

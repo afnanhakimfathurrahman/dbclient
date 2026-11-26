@@ -47,6 +47,23 @@ enum DatabaseEngine {
     defaultDatabase: 'default',
     defaultUsername: 'default',
   ),
+  sqlserver(
+    'SQL Server',
+    EngineFamily.relational,
+    defaultPort: 1433,
+    defaultDatabase: 'master',
+    defaultUsername: 'sa',
+  ),
+
+  /// The database is the service name (`FREEPDB1`, `ORCLPDB1`…).
+  oracle(
+    'Oracle',
+    EngineFamily.relational,
+    defaultPort: 1521,
+    defaultTlsPort: 2484,
+    defaultDatabase: 'FREEPDB1',
+    defaultUsername: 'system',
+  ),
   mongodb(
     'MongoDB',
     EngineFamily.document,
@@ -171,6 +188,16 @@ class ConnectionConfig {
       options: options ?? this.options,
     );
   }
+
+  /// The schema unqualified names resolve to: PostgreSQL `public`, SQL
+  /// Server `dbo`, the Oracle user's own schema, or the MySQL/ClickHouse
+  /// database. Null when unknown.
+  String? get defaultSchema => switch (engine) {
+    DatabaseEngine.postgres => 'public',
+    DatabaseEngine.sqlserver => 'dbo',
+    DatabaseEngine.oracle => username.isEmpty ? null : username.toUpperCase(),
+    _ => database.isEmpty ? null : database,
+  };
 }
 
 enum DbObjectKind {

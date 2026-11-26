@@ -107,6 +107,9 @@ class AiException implements Exception {
   String toString() => message;
 }
 
+/// An earlier exchange of a conversation, sent before the new request.
+typedef AiTurn = ({String user, String assistant});
+
 class AiClient {
   AiClient(this.endpoint, {http.Client? httpClient})
     : _http = httpClient ?? http.Client();
@@ -159,10 +162,12 @@ class AiClient {
     };
   }
 
-  /// Sends one system + user turn and returns the reply text.
+  /// Sends a system prompt, the [history] of earlier turns and a new user
+  /// turn, and returns the reply text.
   Future<String> complete({
     required String system,
     required String user,
+    List<AiTurn> history = const [],
   }) async {
     final (Uri uri, Map<String, Object?> body) = switch (endpoint.protocol) {
       AiProtocol.openAi => (
@@ -171,6 +176,10 @@ class AiClient {
           'model': _model,
           'messages': [
             {'role': 'system', 'content': system},
+            for (final turn in history) ...[
+              {'role': 'user', 'content': turn.user},
+              {'role': 'assistant', 'content': turn.assistant},
+            ],
             {'role': 'user', 'content': user},
           ],
         },
@@ -182,6 +191,10 @@ class AiClient {
           'max_tokens': _maxTokens,
           'system': system,
           'messages': [
+            for (final turn in history) ...[
+              {'role': 'user', 'content': turn.user},
+              {'role': 'assistant', 'content': turn.assistant},
+            ],
             {'role': 'user', 'content': user},
           ],
         },
@@ -195,6 +208,20 @@ class AiClient {
             ],
           },
           'contents': [
+            for (final turn in history) ...[
+              {
+                'role': 'user',
+                'parts': [
+                  {'text': turn.user},
+                ],
+              },
+              {
+                'role': 'model',
+                'parts': [
+                  {'text': turn.assistant},
+                ],
+              },
+            ],
             {
               'role': 'user',
               'parts': [

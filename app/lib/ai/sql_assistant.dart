@@ -59,11 +59,16 @@ class SqlAssistant {
   /// Tables described with their columns at most; mentioned ones first.
   static const maxDetailedTables = 40;
 
-  Future<SqlSuggestion> suggest(SqlRequest request) async {
+  /// [history] holds earlier turns of the conversation, oldest first.
+  Future<SqlSuggestion> suggest(
+    SqlRequest request, {
+    List<AiTurn> history = const [],
+  }) async {
     final schema = await describeSchema(source, request);
     final reply = await client.complete(
       system: systemPrompt(request.engine),
       user: userPrompt(request, schema),
+      history: history,
     );
     return parseReply(reply);
   }

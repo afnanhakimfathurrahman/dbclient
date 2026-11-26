@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,8 @@ import 'package:re_highlight/styles/atom-one-light.dart';
 import '../../app/theme.dart';
 import '../../drivers/driver.dart';
 import '../../drivers/sql_dialect.dart';
+import '../../drivers/sql_formatter.dart';
+import '../../drivers/sql_splitter.dart';
 import '../../state/workspace_tabs.dart';
 import '../../state/providers.dart';
 import '../ai/ask_ai_dialog.dart';
@@ -21,6 +24,8 @@ import '../inspector/inspector_view.dart';
 import '../keyvalue/redis_view.dart';
 import '../sessions/sessions_view.dart';
 import '../results/results_view.dart';
+import 'format_code.dart';
+import 'object_link.dart';
 import 'script_files.dart';
 import 'sql_autocomplete.dart';
 
@@ -589,7 +594,10 @@ class _EditorViewState extends ConsumerState<EditorView> {
       _snack('This tab\'s connection no longer exists.');
       return;
     }
-    final statements = script ? tab.allStatements() : [?tab.currentStatement()];
+    final blocks = sqlBlocksFor(config.engine);
+    final statements = script
+        ? tab.allStatements(blocks: blocks)
+        : [?tab.currentStatement(blocks: blocks)];
     if (statements.isEmpty) {
       _snack('Nothing to run.');
       return;
@@ -626,10 +634,9 @@ class _EditorViewState extends ConsumerState<EditorView> {
       context,
       connectionId: config.id,
       engine: config.engine,
-      defaultSchema: config.engine == DatabaseEngine.postgres
-          ? 'public'
-          : config.database,
-      currentSql: tab.currentStatement(),
+      chat: tab.aiChat,
+      defaultSchema: config.defaultSchema,
+      currentSql: tab.currentStatement(blocks: sqlBlocksFor(config.engine)),
       lastError: error == null
           ? null
           : [
@@ -657,6 +664,25 @@ class _EditorViewState extends ConsumerState<EditorView> {
   void _snack(String message) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _format() {
+    // From the saved connection, so it's known while disconnected too.
+    final engine = (ref.read(connectionsProvider).value ?? const [])
+        .where((c) => c.id == tab.connectionId)
+        .firstOrNull
+        ?.engine;
+    formatCode(
+      tab.controller,
+      (sql) => formatSql(
+        sql,
+        // PostgreSQL strings only take backslash escapes as E'...'.
+        backslashEscapes:
+            engine == DatabaseEngine.mysql ||
+            engine == DatabaseEngine.clickhouse,
+        hashComments: engine == DatabaseEngine.mysql,
+      ),
+    );
   }
 
   Future<void> _showHistory() async {
@@ -703,51 +729,66 @@ class _EditorViewState extends ConsumerState<EditorView> {
         },
         child: ScriptShortcuts(
           tab: tab,
-          child: ListenableBuilder(
-            listenable: tab,
-            builder: (context, _) => LayoutBuilder(
-              builder: (context, constraints) {
-                const toolbarHeight = 40.0;
-                const dividerHeight = 6.0;
-                final available =
-                    constraints.maxHeight - toolbarHeight - dividerHeight;
-                final editorHeight = (available * _editorFraction).clamp(
-                  60.0,
-                  (available - 60).clamp(60.0, double.infinity),
-                );
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      height: toolbarHeight,
-                      child: _Toolbar(
-                        tab: tab,
-                        runTooltip: 'Run statement ($runKey)',
-                        scriptTooltip: 'Run script ($scriptKey)',
-                        runKeyText: runKey,
-                        onRun: () => _run(script: false),
-                        onRunScript: () => _run(script: true),
-                        onHistory: _showHistory,
-                        onAskAi: _askAi,
+          child: FormatShortcut(
+            onFormat: _format,
+            child: ListenableBuilder(
+              listenable: tab,
+              builder: (context, _) => LayoutBuilder(
+                builder: (context, constraints) {
+                  const toolbarHeight = 40.0;
+                  const dividerHeight = 6.0;
+                  final available =
+                      constraints.maxHeight - toolbarHeight - dividerHeight;
+                  final editorHeight = (available * _editorFraction).clamp(
+                    60.0,
+                    (available - 60).clamp(60.0, double.infinity),
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: toolbarHeight,
+                        child: _Toolbar(
+                          tab: tab,
+                          runTooltip: 'Run statement ($runKey)',
+                          scriptTooltip: 'Run script ($scriptKey)',
+                          runKeyText: runKey,
+                          onRun: () => _run(script: false),
+                          onRunScript: () => _run(script: true),
+                          onHistory: _showHistory,
+                          onAskAi: _askAi,
+                          onFormat: _format,
+                        ),
                       ),
-                    ),
-                    SizedBox(
-                      height: editorHeight,
-                      child: SqlEditor(
-                        controller: tab.controller,
-                        completion: _completion,
+                      SizedBox(
+                        height: editorHeight,
+                        child: SqlEditor(
+                          controller: tab.controller,
+                          completion: _completion,
+                          objectAt: (line, offset) {
+                            final parts = namePartsAt(line, offset);
+                            if (parts == null) return null;
+                            return resolveObject(
+                              ProviderSqlCatalog(ref, tab.connectionId),
+                              parts,
+                            );
+                          },
+                          onOpenObject: (object) => ref
+                              .read(workspaceTabsProvider.notifier)
+                              .openInspector(tab.connectionId, object),
+                        ),
                       ),
-                    ),
-                    HorizontalSplitter(
-                      onDragUpdate: (dy) => setState(() {
-                        _editorFraction = ((editorHeight + dy) / available)
-                            .clamp(0.1, 0.9);
-                      }),
-                    ),
-                    Expanded(child: ResultsView(tab: tab)),
-                  ],
-                );
-              },
+                      HorizontalSplitter(
+                        onDragUpdate: (dy) => setState(() {
+                          _editorFraction = ((editorHeight + dy) / available)
+                              .clamp(0.1, 0.9);
+                        }),
+                      ),
+                      Expanded(child: ResultsView(tab: tab)),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -821,6 +862,7 @@ class _Toolbar extends ConsumerWidget {
     required this.onRunScript,
     required this.onHistory,
     required this.onAskAi,
+    required this.onFormat,
   });
 
   final EditorTab tab;
@@ -831,6 +873,7 @@ class _Toolbar extends ConsumerWidget {
   final VoidCallback onRunScript;
   final VoidCallback onHistory;
   final VoidCallback onAskAi;
+  final VoidCallback onFormat;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -925,6 +968,7 @@ class _Toolbar extends ConsumerWidget {
             icon: const Icon(Icons.history_rounded, size: 18),
             onPressed: onHistory,
           ),
+          FormatButton(onPressed: onFormat),
           ScriptMenu(tab: tab),
           // Icon only on phones, where the toolbar is tight.
           if (MediaQuery.sizeOf(context).width < 600)
@@ -1037,10 +1081,42 @@ class SqlEditor extends StatelessWidget {
     this.completion,
     this.languageName = 'pgsql',
     this.language,
+    this.objectAt,
+    this.onOpenObject,
   });
 
   final CodeLineEditingController controller;
   final bool readOnly;
+
+  /// The database object named at [offset] in [line], for Ctrl/Cmd+click
+  /// and the context menu's Open action; null for no object links.
+  final DbObject? Function(String line, int offset)? objectAt;
+  final ValueChanged<DbObject>? onOpenObject;
+
+  DbObject? _objectAt(CodeLinePosition position) {
+    final objectAt = this.objectAt;
+    if (objectAt == null || onOpenObject == null) return null;
+    if (position.index >= controller.codeLines.length) return null;
+    return objectAt(controller.codeLines[position.index].text, position.offset);
+  }
+
+  /// Ctrl/Cmd+click: the click has moved the caret to the name by the time
+  /// the event's gestures finish.
+  void _onPointerUp(PointerUpEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (!keyboard.isControlPressed && !keyboard.isMetaPressed) return;
+    Future.microtask(() {
+      final selection = controller.selection;
+      if (!selection.isCollapsed) return;
+      final object = _objectAt(
+        CodeLinePosition(
+          index: selection.extentIndex,
+          offset: selection.extentOffset,
+        ),
+      );
+      if (object != null) onOpenObject?.call(object);
+    });
+  }
 
   /// Highlighting; PostgreSQL SQL when [language] is null.
   final String languageName;
@@ -1064,6 +1140,7 @@ class SqlEditor extends StatelessWidget {
       showCursorWhenReadOnly: false,
       wordWrap: false,
       shortcutsActivatorsBuilder: const _SqlEditorShortcuts(),
+      toolbarController: _SqlContextMenu(this),
       style: CodeEditorStyle(
         fontSize: 14,
         fontFamily: monoFontFamily,
@@ -1093,13 +1170,97 @@ class SqlEditor extends StatelessWidget {
             );
           },
     );
+    final linked = objectAt == null
+        ? editor
+        : Listener(onPointerUp: _onPointerUp, child: editor);
     final completion = this.completion;
-    if (completion == null || readOnly) return editor;
+    if (completion == null || readOnly) return linked;
     return CodeAutocomplete(
       viewBuilder: (context, notifier, onSelected) =>
           SqlCompletionList(notifier: notifier, onSelected: onSelected),
       promptsBuilder: completion,
-      child: editor,
+      child: linked,
     );
   }
+}
+
+/// Right-click menu: Open for a table or view name under the pointer,
+/// then the usual editing actions.
+class _SqlContextMenu implements SelectionToolbarController {
+  const _SqlContextMenu(this.editor);
+
+  final SqlEditor editor;
+
+  @override
+  void show({
+    required BuildContext context,
+    required CodeLineEditingController controller,
+    required TextSelectionToolbarAnchors anchors,
+    Rect? renderRect,
+    required LayerLink layerLink,
+    required ValueNotifier<bool> visibility,
+  }) {
+    final at = anchors.primaryAnchor;
+    final position = _textPositionAt(context, at);
+    final object = position == null ? null : editor._objectAt(position);
+    final hasSelection = !controller.selection.isCollapsed;
+    final editable = !editor.readOnly;
+    showMenu<VoidCallback>(
+      context: context,
+      position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
+      items: [
+        if (object != null) ...[
+          PopupMenuItem(
+            value: () => editor.onOpenObject?.call(object),
+            child: Text(
+              'Open ${object.kind.label.toLowerCase()} ${object.name}',
+            ),
+          ),
+          const PopupMenuDivider(),
+        ],
+        if (editable)
+          PopupMenuItem(
+            enabled: hasSelection,
+            value: controller.cut,
+            child: const Text('Cut'),
+          ),
+        PopupMenuItem(
+          enabled: hasSelection,
+          value: controller.copy,
+          child: const Text('Copy'),
+        ),
+        if (editable)
+          PopupMenuItem(value: controller.paste, child: const Text('Paste')),
+        PopupMenuItem(
+          value: controller.selectAll,
+          child: const Text('Select all'),
+        ),
+      ],
+    ).then((action) => action?.call());
+  }
+
+  @override
+  void hide(BuildContext context) {}
+}
+
+/// The text position under the global point [at]. A right-click doesn't
+/// move the caret, and re_editor keeps its hit-testing on a private render
+/// object, so its public calculateTextPosition is called dynamically on
+/// whatever was hit.
+CodeLinePosition? _textPositionAt(BuildContext context, Offset at) {
+  final result = HitTestResult();
+  WidgetsBinding.instance.hitTestInView(result, at, View.of(context).viewId);
+  for (final entry in result.path) {
+    final target = entry.target;
+    if (target is! RenderBox || !target.attached) continue;
+    try {
+      final position = (target as dynamic).calculateTextPosition(
+        target.globalToLocal(at),
+      );
+      if (position is CodeLinePosition) return position;
+    } on NoSuchMethodError {
+      continue;
+    }
+  }
+  return null;
 }

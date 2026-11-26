@@ -22,6 +22,14 @@ abstract class SqlDialect {
 
   /// Text a user edits for a loaded value; null for NULL.
   String? editText(Object? value, String dataType);
+
+  /// `SELECT *` of a query that returns at most [limit] rows (every row
+  /// when null); SQL Server puts the limit here as TOP.
+  String selectAll({int? limit}) => 'SELECT *';
+
+  /// The clause ending a query to return at most [limit] rows; null when
+  /// [selectAll] already limits it.
+  String? limitClause(int limit) => 'LIMIT $limit';
 }
 
 /// PostgreSQL: "identifiers" and typed literals ('42'::integer).
@@ -85,5 +93,120 @@ class MySqlDialect extends SqlDialect {
     _ => formatValue(value),
   };
 }
+
+/// SQL Server: [bracketed] identifiers, N'unicode' strings, 0x binary. The
+/// server converts strings to the column's type, so no casts are needed.
+class SqlServerDialect extends SqlDialect {
+  const SqlServerDialect();
+
+  @override
+  String quoteIdent(String name) => '[${name.replaceAll(']', ']]')}]';
+
+  @override
+  String quoteLiteral(String text) => "N'${text.replaceAll("'", "''")}'";
+
+  @override
+  String typedLiteral(String? text, String dataType) {
+    if (text == null) return 'NULL';
+    final type = dataType.toLowerCase();
+    if ((type.contains('binary') || type == 'image') &&
+        RegExp(r'^0x[0-9a-fA-F]*$').hasMatch(text)) {
+      return text;
+    }
+    return quoteLiteral(text);
+  }
+
+  @override
+  String? editText(Object? value, String dataType) => switch (value) {
+    null => null,
+    Uint8List() => _hex(value, prefix: '0x'),
+    // Readable by every date type, without the "T" and "Z".
+    DateTime() =>
+      value.toIso8601String().replaceFirst('T', ' ').replaceFirst('Z', ''),
+    bool() => value ? '1' : '0',
+    _ => formatValue(value),
+  };
+
+  @override
+  String selectAll({int? limit}) =>
+      limit == null ? 'SELECT *' : 'SELECT TOP ($limit) *';
+
+  @override
+  String? limitClause(int limit) => null;
+}
+
+/// Oracle: "QUOTED" identifiers (names are stored in upper case) and
+/// explicit conversions for dates and numbers, so values don't depend on
+/// the session's NLS formats.
+class OracleDialect extends SqlDialect {
+  const OracleDialect();
+
+  @override
+  String quoteIdent(String name) => '"${name.replaceAll('"', '""')}"';
+
+  @override
+  String quoteLiteral(String text) => "'${text.replaceAll("'", "''")}'";
+
+  static const _dateFormat = 'YYYY-MM-DD HH24:MI:SS';
+
+  @override
+  String typedLiteral(String? text, String dataType) {
+    if (text == null) return 'NULL';
+    final type = dataType.toUpperCase();
+    final literal = quoteLiteral(text);
+    if (type.startsWith('TIMESTAMP') && type.contains('TIME ZONE')) {
+      return "TO_TIMESTAMP_TZ($literal, '$_dateFormat.FF TZH:TZM')";
+    }
+    if (type.startsWith('TIMESTAMP')) {
+      return "TO_TIMESTAMP($literal, '$_dateFormat.FF')";
+    }
+    if (type == 'DATE') return "TO_DATE($literal, '$_dateFormat')";
+    if (type.startsWith('RAW') || type == 'BLOB' || type == 'LONG RAW') {
+      return 'HEXTORAW($literal)';
+    }
+    // A bare number, as a quoted one is read with the NLS decimal mark.
+    if ((type.startsWith('NUMBER') ||
+            type.startsWith('FLOAT') ||
+            type.startsWith('BINARY_') ||
+            type.startsWith('INTEGER')) &&
+        num.tryParse(text) != null) {
+      return text;
+    }
+    return literal;
+  }
+
+  @override
+  String? editText(Object? value, String dataType) {
+    final type = dataType.toUpperCase();
+    return switch (value) {
+      null => null,
+      Uint8List() => _hex(value),
+      DateTime() when type == 'DATE' => _timestamp(value, withFraction: false),
+      DateTime() when type.contains('TIME ZONE') =>
+        '${_timestamp(value.toUtc(), withFraction: true)} +00:00',
+      DateTime() => _timestamp(value, withFraction: true),
+      _ => formatValue(value),
+    };
+  }
+
+  /// `YYYY-MM-DD HH:MM:SS[.ffffff]`, matching the formats of
+  /// [typedLiteral].
+  static String _timestamp(DateTime d, {required bool withFraction}) {
+    String pad(int n, [int width = 2]) => '$n'.padLeft(width, '0');
+    final base =
+        '${pad(d.year, 4)}-${pad(d.month)}-${pad(d.day)} '
+        '${pad(d.hour)}:${pad(d.minute)}:${pad(d.second)}';
+    if (!withFraction) return base;
+    final micros = d.millisecond * 1000 + d.microsecond;
+    return '$base.${pad(micros, 6)}';
+  }
+
+  @override
+  String? limitClause(int limit) => 'FETCH FIRST $limit ROWS ONLY';
+}
+
+String _hex(Uint8List bytes, {String prefix = ''}) =>
+    prefix +
+    bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join().toUpperCase();
 
 const postgresDialect = PostgresDialect();

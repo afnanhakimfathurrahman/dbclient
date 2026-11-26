@@ -33,6 +33,9 @@ const _schemes = {
   'mysql': DatabaseEngine.mysql,
   'mariadb': DatabaseEngine.mysql,
   'clickhouse': DatabaseEngine.clickhouse,
+  'sqlserver': DatabaseEngine.sqlserver,
+  'mssql': DatabaseEngine.sqlserver,
+  'oracle': DatabaseEngine.oracle,
   'mongodb': DatabaseEngine.mongodb,
   'mongodb+srv': DatabaseEngine.mongodb,
   'redis': DatabaseEngine.redis,
@@ -107,6 +110,21 @@ ParsedConnectionUri parseConnectionUri(String text) {
     case DatabaseEngine.clickhouse:
       database = path ?? query['database'];
       if (query['secure'] == 'true') tls = TlsMode.verifyFull;
+    case DatabaseEngine.sqlserver:
+      database = path ?? query['database'];
+      tls = switch (query['encrypt']?.toLowerCase()) {
+        null => null,
+        'false' || 'no' => TlsMode.disable,
+        _ when query['trustServerCertificate']?.toLowerCase() == 'true' =>
+          TlsMode.require,
+        _ => TlsMode.verifyFull,
+      };
+    case DatabaseEngine.oracle:
+      // oracle://user:password@host:1521/SERVICE_NAME
+      database = path ?? query['service'];
+      if (query['ssl'] == 'true' || query['tls'] == 'true') {
+        tls = TlsMode.verifyFull;
+      }
     case DatabaseEngine.mongodb:
       if (scheme == 'mongodb+srv') {
         options['srv'] = 'true';

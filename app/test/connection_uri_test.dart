@@ -65,7 +65,7 @@ void main() {
 
   test('errors are readable', () {
     expect(
-      () => parseConnectionUri('oracle://x@y/z'),
+      () => parseConnectionUri('db2://x@y/z'),
       throwsA(
         isA<FormatException>().having(
           (e) => e.message,

@@ -5,6 +5,8 @@
 /// dollar-quoted bodies, `--` line comments and nested `/* */` comments.
 library;
 
+import 'driver.dart';
+
 class SqlStatement {
   const SqlStatement(this.text, this.start, this.end);
 
@@ -18,11 +20,60 @@ class SqlStatement {
   final int end;
 }
 
-List<SqlStatement> splitSql(String script) {
+/// Engine rules for statements that hold semicolons of their own.
+enum SqlBlocks {
+  /// Every top-level semicolon ends a statement.
+  none,
+
+  /// Oracle: a PL/SQL block (BEGIN, DECLARE, CREATE PROCEDURE, PACKAGE,
+  /// TRIGGER, TYPE…) runs to a line holding only `/`, which also ends any
+  /// other statement.
+  plsql,
+
+  /// SQL Server: a line holding only `GO` ends a batch. Procedure,
+  /// function, trigger and view bodies and DECLARE / IF / WHILE / BEGIN
+  /// scripts (whose variables only live for the batch) run to it.
+  tsql,
+}
+
+final _plsqlBlock = RegExp(
+  r'(BEGIN\b(?!\s*(;|$|TRAN|WORK))|DECLARE\b|CREATE\s+(OR\s+REPLACE\s+)?'
+  r'((NON)?EDITIONABLE\s+)?(PROCEDURE|FUNCTION|PACKAGE|TRIGGER|TYPE)\b)',
+  caseSensitive: false,
+);
+final _tsqlBlock = RegExp(
+  r'((CREATE\s+(OR\s+ALTER\s+)?|ALTER\s+)(PROCEDURE|PROC|FUNCTION|TRIGGER|'
+  r'VIEW)\b|BEGIN\b(?!\s*(TRAN|TRANSACTION|DISTRIBUTED)\b)|DECLARE\b|IF\b|'
+  r'WHILE\b)',
+  caseSensitive: false,
+);
+final _slashLine = RegExp(r'[ \t]*/[ \t]*(\r?\n|$)');
+final _goLine = RegExp(
+  r'[ \t]*GO([ \t]+\d+)?[ \t]*(\r?\n|$)',
+  caseSensitive: false,
+);
+
+List<SqlStatement> splitSql(
+  String script, {
+  SqlBlocks blocks = SqlBlocks.none,
+}) {
   final statements = <SqlStatement>[];
   var segmentStart = 0;
   var i = 0;
   final n = script.length;
+  final terminator = switch (blocks) {
+    SqlBlocks.none => null,
+    SqlBlocks.plsql => _slashLine,
+    SqlBlocks.tsql => _goLine,
+  };
+  final blockStart = switch (blocks) {
+    SqlBlocks.none => null,
+    SqlBlocks.plsql => _plsqlBlock,
+    SqlBlocks.tsql => _tsqlBlock,
+  };
+  // Inside a block, semicolons don't end the statement; null until the
+  // segment's first code decides.
+  bool? inBlock;
 
   void addSegment(int endExclusive, int segmentEnd) {
     final raw = script.substring(segmentStart, endExclusive);
@@ -32,11 +83,29 @@ List<SqlStatement> splitSql(String script) {
         SqlStatement(raw.trim(), segmentStart + leading, segmentEnd),
       );
     }
+    inBlock = null;
   }
 
   while (i < n) {
     final c = script[i];
     final next = i + 1 < n ? script[i + 1] : '';
+
+    if (terminator != null && (i == 0 || script[i - 1] == '\n')) {
+      final line = terminator.matchAsPrefix(script, i);
+      if (line != null) {
+        addSegment(i, line.end);
+        i = line.end;
+        segmentStart = i;
+        continue;
+      }
+    }
+    if (inBlock == null &&
+        blockStart != null &&
+        c.trim().isNotEmpty &&
+        !(c == '-' && next == '-') &&
+        !(c == '/' && next == '*')) {
+      inBlock = blockStart.matchAsPrefix(script, i) != null;
+    }
 
     if (c == '-' && next == '-') {
       i = _skipLineComment(script, i);
@@ -55,6 +124,8 @@ List<SqlStatement> splitSql(String script) {
       } else {
         i++;
       }
+    } else if (c == ';' && inBlock == true) {
+      i++;
     } else if (c == ';') {
       addSegment(i, i + 1);
       i++;
@@ -69,8 +140,12 @@ List<SqlStatement> splitSql(String script) {
 
 /// Returns the statement containing [offset], or the closest one before it
 /// when the cursor sits in whitespace between statements.
-SqlStatement? statementAt(String script, int offset) {
-  final statements = splitSql(script);
+SqlStatement? statementAt(
+  String script,
+  int offset, {
+  SqlBlocks blocks = SqlBlocks.none,
+}) {
+  final statements = splitSql(script, blocks: blocks);
   if (statements.isEmpty) return null;
   SqlStatement? candidate;
   for (final s in statements) {
@@ -173,3 +248,10 @@ bool isReadOnlyQuery(String sql) {
     r'create|grant|revoke|call|exec|execute|do|copy|analyze|lock|set)\b',
   ).hasMatch(code);
 }
+
+/// How scripts for [engine] are split into statements.
+SqlBlocks sqlBlocksFor(DatabaseEngine? engine) => switch (engine) {
+  DatabaseEngine.oracle => SqlBlocks.plsql,
+  DatabaseEngine.sqlserver => SqlBlocks.tsql,
+  _ => SqlBlocks.none,
+};

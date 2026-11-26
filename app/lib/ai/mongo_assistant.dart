@@ -45,11 +45,16 @@ class MongoAssistant {
   /// Collections described with their fields at most; mentioned ones first.
   static const maxDetailedCollections = 40;
 
-  Future<SqlSuggestion> suggest(MongoRequest request) async {
+  /// [history] holds earlier turns of the conversation, oldest first.
+  Future<SqlSuggestion> suggest(
+    MongoRequest request, {
+    List<AiTurn> history = const [],
+  }) async {
     final schema = await describeSchema(source, request);
     final reply = await client.complete(
       system: systemPrompt,
       user: userPrompt(request, schema),
+      history: history,
     );
     return SqlAssistant.parseReply(reply);
   }

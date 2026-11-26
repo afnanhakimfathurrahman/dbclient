@@ -6,12 +6,14 @@ import 'package:re_highlight/languages/javascript.dart';
 import '../../app/theme.dart';
 import '../../drivers/document.dart';
 import '../../drivers/driver.dart';
+import '../../drivers/mongodb/mongo_formatter.dart';
 import '../../drivers/mongodb/mongo_json.dart';
 import '../../state/providers.dart';
 import '../../state/workspace_tabs.dart';
 import '../ai/ask_ai_dialog.dart';
 import '../common/running_indicator.dart';
 import '../connections/connection_dialog.dart';
+import '../editor/format_code.dart';
 import '../editor/script_files.dart';
 import '../editor/sql_autocomplete.dart';
 import '../editor/workspace.dart';
@@ -138,6 +140,7 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
       context,
       connectionId: config.id,
       database: tab.database,
+      chat: tab.aiChat,
       currentQuery: tab.currentStatement(),
       lastError: error == null
           ? null
@@ -157,6 +160,8 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
         controller.replaceSelection(apart ? '\n$query\n' : query);
     }
   }
+
+  void _format() => formatCode(tab.controller, formatMongoShell);
 
   void _snack(String message) =>
       ScaffoldMessenger.of(context)
@@ -192,44 +197,47 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
         },
         child: ScriptShortcuts(
           tab: tab,
-          child: ListenableBuilder(
-            listenable: tab,
-            builder: (context, _) => LayoutBuilder(
-              builder: (context, constraints) {
-                const toolbarHeight = 40.0;
-                const dividerHeight = 8.0;
-                final available =
-                    constraints.maxHeight - toolbarHeight - dividerHeight;
-                final editorHeight = (available * _editorFraction).clamp(
-                  60.0,
-                  (available - 60).clamp(60.0, double.infinity),
-                );
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      height: toolbarHeight,
-                      child: _toolbar(runKey, scriptKey),
-                    ),
-                    SizedBox(
-                      height: editorHeight,
-                      child: SqlEditor(
-                        controller: tab.controller,
-                        completion: _completion,
-                        languageName: 'javascript',
-                        language: langJavascript,
+          child: FormatShortcut(
+            onFormat: _format,
+            child: ListenableBuilder(
+              listenable: tab,
+              builder: (context, _) => LayoutBuilder(
+                builder: (context, constraints) {
+                  const toolbarHeight = 40.0;
+                  const dividerHeight = 8.0;
+                  final available =
+                      constraints.maxHeight - toolbarHeight - dividerHeight;
+                  final editorHeight = (available * _editorFraction).clamp(
+                    60.0,
+                    (available - 60).clamp(60.0, double.infinity),
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: toolbarHeight,
+                        child: _toolbar(runKey, scriptKey),
                       ),
-                    ),
-                    HorizontalSplitter(
-                      onDragUpdate: (dy) => setState(() {
-                        _editorFraction = ((editorHeight + dy) / available)
-                            .clamp(0.1, 0.9);
-                      }),
-                    ),
-                    Expanded(child: _MongoResults(tab: tab)),
-                  ],
-                );
-              },
+                      SizedBox(
+                        height: editorHeight,
+                        child: SqlEditor(
+                          controller: tab.controller,
+                          completion: _completion,
+                          languageName: 'javascript',
+                          language: langJavascript,
+                        ),
+                      ),
+                      HorizontalSplitter(
+                        onDragUpdate: (dy) => setState(() {
+                          _editorFraction = ((editorHeight + dy) / available)
+                              .clamp(0.1, 0.9);
+                        }),
+                      ),
+                      Expanded(child: _MongoResults(tab: tab)),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -333,6 +341,7 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
                 onPressed: running ? null : _askAi,
               ),
             ),
+          FormatButton(onPressed: _format),
           ScriptMenu(tab: tab),
           const Spacer(),
           PopupMenuButton<int>(

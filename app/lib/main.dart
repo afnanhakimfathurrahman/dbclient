@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/theme.dart';
 import 'features/shell/home_page.dart';
+import 'features/shell/terms_dialog.dart';
 import 'state/providers.dart';
 
 Future<void> main() async {
@@ -29,7 +30,7 @@ class DbClientApp extends ConsumerWidget {
       title: 'DB Client',
       debugShowCheckedModeBanner: false,
       theme: buildThemeForPreset(preset),
-      home: const HomePage(),
+      home: const TermsGate(child: HomePage()),
     );
   }
 }

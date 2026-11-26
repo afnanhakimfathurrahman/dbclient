@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../ai/ai_chat.dart';
 import '../../ai/ai_client.dart';
 import '../../ai/ai_settings.dart';
 import '../../ai/mongo_assistant.dart';
@@ -21,6 +22,7 @@ typedef _Suggest = Future<SqlSuggestion> Function(
   String instruction,
   String? current,
   String? error,
+  List<AiTurn> history,
 );
 
 /// Asks the configured AI provider for SQL. Returns the SQL to insert and
@@ -29,6 +31,7 @@ Future<(String sql, AiInsertMode mode)?> showAskAiDialog(
   BuildContext context, {
   required String connectionId,
   required DatabaseEngine engine,
+  required AiChat chat,
   String? defaultSchema,
   String? currentSql,
   String? lastError,
@@ -38,10 +41,12 @@ Future<(String sql, AiInsertMode mode)?> showAskAiDialog(
     builder: (_) => Consumer(
       builder: (context, ref, _) => _AskAiDialog(
         language: 'SQL',
+        codeLanguage: 'sql',
         example: 'e.g. top 10 customers by order total this year',
+        chat: chat,
         currentSql: currentSql,
         lastError: lastError,
-        suggest: (client, instruction, current, error) =>
+        suggest: (client, instruction, current, error, history) =>
             SqlAssistant(
               client,
               _ProviderSchemaSource(ref, connectionId),
@@ -53,6 +58,7 @@ Future<(String sql, AiInsertMode mode)?> showAskAiDialog(
                 currentSql: current,
                 lastError: error,
               ),
+              history: history,
             ),
       ),
     ),
@@ -64,6 +70,7 @@ Future<(String query, AiInsertMode mode)?> showAskMongoAiDialog(
   BuildContext context, {
   required String connectionId,
   required String database,
+  required AiChat chat,
   String? currentQuery,
   String? lastError,
 }) {
@@ -72,10 +79,12 @@ Future<(String query, AiInsertMode mode)?> showAskMongoAiDialog(
     builder: (_) => Consumer(
       builder: (context, ref, _) => _AskAiDialog(
         language: 'query',
+        codeLanguage: 'javascript',
         example: 'e.g. 20 newest orders over 100 with their customer',
+        chat: chat,
         currentSql: currentQuery,
         lastError: lastError,
-        suggest: (client, instruction, current, error) =>
+        suggest: (client, instruction, current, error, history) =>
             MongoAssistant(
               client,
               _ProviderMongoSchemaSource(ref, connectionId, database),
@@ -86,6 +95,7 @@ Future<(String query, AiInsertMode mode)?> showAskMongoAiDialog(
                 currentQuery: current,
                 lastError: error,
               ),
+              history: history,
             ),
       ),
     ),
@@ -139,7 +149,9 @@ class _ProviderSchemaSource implements SchemaSource {
 class _AskAiDialog extends ConsumerStatefulWidget {
   const _AskAiDialog({
     required this.language,
+    required this.codeLanguage,
     required this.example,
+    required this.chat,
     required this.suggest,
     this.currentSql,
     this.lastError,
@@ -147,6 +159,12 @@ class _AskAiDialog extends ConsumerStatefulWidget {
 
   /// What is generated, for labels: "SQL" or "query".
   final String language;
+
+  /// Code block language of replies: `sql` or `javascript`.
+  final String codeLanguage;
+
+  /// The editor tab's conversation, added to by each answer.
+  final AiChat chat;
 
   /// Hint text for the request field.
   final String example;
@@ -160,26 +178,52 @@ class _AskAiDialog extends ConsumerStatefulWidget {
 
 class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
   final _instruction = TextEditingController();
+  final _scroll = ScrollController();
   // Off until chosen: the query and error can hold data values (literals,
   // a duplicate key), which would then go to the provider.
   bool _useCurrentSql = false;
   bool _useLastError = false;
 
   bool _busy = false;
-  SqlSuggestion? _suggestion;
   String? _error;
+
+  /// The answer Copy / Replace / Insert use; the latest when null.
+  int? _selected;
 
   /// Ignores replies to a request the user has since replaced.
   int _generation = 0;
 
+  AiChat get _chat => widget.chat;
   bool get _hasCurrentSql => widget.currentSql?.trim().isNotEmpty ?? false;
   bool get _hasLastError => widget.lastError?.trim().isNotEmpty ?? false;
+
+  AiExchange? get _selectedExchange {
+    final exchanges = _chat.exchanges;
+    if (exchanges.isEmpty) return null;
+    final i = _selected;
+    return i != null && i < exchanges.length ? exchanges[i] : exchanges.last;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollToEnd();
+  }
 
   @override
   void dispose() {
     _generation++;
     _instruction.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
   }
 
   Future<void> _generate() async {
@@ -204,9 +248,19 @@ class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
         instruction,
         _useCurrentSql || fixing ? widget.currentSql : null,
         fixing ? widget.lastError : null,
+        _chat.history(widget.codeLanguage),
       );
       if (!mounted || generation != _generation) return;
-      setState(() => _suggestion = suggestion);
+      setState(() {
+        _chat.add(AiExchange(request: instruction, suggestion: suggestion));
+        _selected = null;
+        _instruction.clear();
+        // The query and error were for this request; follow-ups build on
+        // the answer instead.
+        _useCurrentSql = false;
+        _useLastError = false;
+      });
+      _scrollToEnd();
     } on AiException catch (e) {
       if (mounted && generation == _generation) {
         setState(() => _error = e.message);
@@ -227,8 +281,14 @@ class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
     }
   }
 
+  void _clear() => setState(() {
+    _chat.clear();
+    _selected = null;
+    _error = null;
+  });
+
   void _finish(AiInsertMode mode) {
-    final sql = _suggestion?.sql;
+    final sql = _selectedExchange?.suggestion.sql;
     if (sql == null || sql.isEmpty) return;
     Navigator.of(context).pop((sql, mode));
   }
@@ -237,7 +297,8 @@ class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final settings = ref.watch(aiSettingsProvider);
-    final suggestion = _suggestion;
+    final exchanges = _chat.exchanges;
+    final selected = _selectedExchange;
 
     return AlertDialog(
       title: Row(
@@ -265,6 +326,11 @@ class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
               ),
             ),
           IconButton(
+            tooltip: 'Clear chat',
+            icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+            onPressed: _busy || exchanges.isEmpty ? null : _clear,
+          ),
+          IconButton(
             tooltip: 'AI settings',
             icon: const Icon(Icons.settings_outlined, size: 18),
             onPressed: _busy ? null : () => showAiSettingsDialog(context),
@@ -277,10 +343,19 @@ class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
         child: settings == null
             ? _SetupPrompt(onSetup: () => showAiSettingsDialog(context))
             : SingleChildScrollView(
+                controller: _scroll,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    for (final (i, exchange) in exchanges.indexed)
+                      _ExchangeView(
+                        exchange: exchange,
+                        selected:
+                            exchanges.length > 1 &&
+                            identical(exchange, selected),
+                        onSelect: () => setState(() => _selected = i),
+                      ),
                     TextField(
                       controller: _instruction,
                       autofocus: true,
@@ -293,7 +368,9 @@ class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
                       decoration: InputDecoration(
                         hintText: _useLastError && _hasLastError
                             ? 'Describe the fix, or leave empty to fix the error'
-                            : widget.example,
+                            : exchanges.isEmpty
+                            ? widget.example
+                            : 'Ask a follow-up, e.g. only the last 30 days',
                         isDense: true,
                         suffixIcon: IconButton(
                           tooltip: 'Generate (Enter)',
@@ -344,43 +421,14 @@ class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
                         style: TextStyle(fontSize: 12, color: scheme.error),
                       ),
                     ],
-                    if (suggestion != null) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        constraints: const BoxConstraints(maxHeight: 320),
-                        decoration: BoxDecoration(
-                          color: scheme.surfaceContainer,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: scheme.outlineVariant),
-                        ),
-                        padding: const EdgeInsets.all(10),
-                        child: SingleChildScrollView(
-                          child: SelectableText(
-                            suggestion.sql,
-                            style: const TextStyle(
-                              fontFamily: monoFontFamily,
-                              fontFamilyFallback: monoFontFallback,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (suggestion.explanation.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          suggestion.explanation,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
                     const SizedBox(height: 12),
                     Text(
-                      'Sends your request and schema names to '
-                      '${settings.preset.label}; no row data. Review the '
-                      'generated ${widget.language} before running it.',
+                      'Sends your request, schema names and this chat\'s '
+                      'earlier requests and answers to '
+                      '${settings.preset.label}; no row data. The chat keeps '
+                      'the last ${AiChat.maxExchanges} answers of this tab, '
+                      'in memory only. Review the generated '
+                      '${widget.language} before running it.',
                       style: TextStyle(
                         fontSize: 11,
                         color: scheme.onSurfaceVariant,
@@ -396,12 +444,12 @@ class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Close'),
         ),
-        if (suggestion != null) ...[
+        if (selected != null) ...[
           TextButton.icon(
             icon: const Icon(Icons.copy_rounded, size: 16),
             label: const Text('Copy'),
             onPressed: () =>
-                Clipboard.setData(ClipboardData(text: suggestion.sql)),
+                Clipboard.setData(ClipboardData(text: selected.suggestion.sql)),
           ),
           OutlinedButton(
             onPressed: () => _finish(AiInsertMode.replaceAll),
@@ -413,6 +461,88 @@ class _AskAiDialogState extends ConsumerState<_AskAiDialog> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// One request of the chat and the query it got. Tapping the query picks
+/// it for Copy / Replace / Insert.
+class _ExchangeView extends StatelessWidget {
+  const _ExchangeView({
+    required this.exchange,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final AiExchange exchange;
+  final bool selected;
+  final VoidCallback onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final suggestion = exchange.suggestion;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 520),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: SelectableText(
+                exchange.request,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: scheme.onPrimaryContainer,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Material(
+            color: scheme.surfaceContainer,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+              side: BorderSide(
+                color: selected ? scheme.primary : scheme.outlineVariant,
+                width: selected ? 2 : 1,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onSelect,
+              child: Container(
+                constraints: const BoxConstraints(maxHeight: 240),
+                padding: const EdgeInsets.all(10),
+                child: SingleChildScrollView(
+                  child: Text(
+                    suggestion.sql,
+                    style: const TextStyle(
+                      fontFamily: monoFontFamily,
+                      fontFamilyFallback: monoFontFallback,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (suggestion.explanation.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              suggestion.explanation,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

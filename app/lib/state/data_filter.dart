@@ -28,7 +28,8 @@ String buildSelectSql(
 }) {
   final clause = normalizeFilter(filter);
   final buffer = StringBuffer(
-    'SELECT * FROM ${dialect.qualifiedName(schema, table)}',
+    '${dialect.selectAll(limit: limit)} '
+    'FROM ${dialect.qualifiedName(schema, table)}',
   );
   if (clause.isNotEmpty) {
     buffer.write(clause.startsWith(_orderBy) ? ' ' : ' WHERE ');
@@ -37,7 +38,7 @@ String buildSelectSql(
   } else {
     buffer.write(' ');
   }
-  if (limit != null) buffer.write('LIMIT $limit');
+  if (limit != null) buffer.write(dialect.limitClause(limit) ?? '');
   return buffer.toString().trimRight();
 }
 

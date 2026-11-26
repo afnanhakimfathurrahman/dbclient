@@ -104,6 +104,14 @@ const _dialectKeywords = {
     'REPLACE INTO',
   ],
   ClickHouseDialect: ['PREWHERE', 'FINAL', 'SAMPLE', 'ARRAY JOIN', 'FORMAT'],
+  SqlServerDialect: [
+    'TOP', 'OUTPUT', 'MERGE', 'WITH (NOLOCK)', 'CROSS APPLY', //
+    'OUTER APPLY', 'EXEC', 'DECLARE', 'GO',
+  ],
+  OracleDialect: [
+    'FETCH FIRST', 'ROWS ONLY', 'ROWNUM', 'DUAL', 'MERGE', 'CONNECT BY', //
+    'START WITH', 'NVL', 'DECODE', 'SYSDATE',
+  ],
 };
 
 const _functions = [

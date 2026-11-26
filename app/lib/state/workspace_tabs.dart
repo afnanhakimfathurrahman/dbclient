@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:re_editor/re_editor.dart';
 import 'package:uuid/uuid.dart';
 
+import '../ai/ai_chat.dart';
 import '../data/repositories.dart';
 import '../drivers/document.dart';
 import '../drivers/driver.dart';
@@ -130,6 +131,9 @@ sealed class SavableScript extends WorkspaceTab {
   String get name => _name ?? untitled;
 
   bool get isSaved => _savedQueryId != null || _filePath != null;
+
+  /// The Ask AI conversation of this tab.
+  final aiChat = AiChat();
 
   /// Edited since it was saved or opened.
   bool get modified => _modified;
@@ -921,19 +925,20 @@ class EditorTab extends SavableScript {
   }
 
   /// Text of the statement under the cursor, or the selection if any.
-  String? currentStatement() {
+  /// [blocks] are the engine's rules for statements that hold semicolons.
+  String? currentStatement({SqlBlocks blocks = SqlBlocks.none}) {
     final selected = controller.selectedText;
     if (selected.trim().isNotEmpty) return selected;
     final text = controller.text;
-    final statement = statementAt(text, _cursorOffset(text));
+    final statement = statementAt(text, _cursorOffset(text), blocks: blocks);
     return statement?.text;
   }
 
   /// All statements in the selection, or in the whole script.
-  List<String> allStatements() {
+  List<String> allStatements({SqlBlocks blocks = SqlBlocks.none}) {
     final selected = controller.selectedText;
     final source = selected.trim().isNotEmpty ? selected : controller.text;
-    return [for (final s in splitSql(source)) s.text];
+    return [for (final s in splitSql(source, blocks: blocks)) s.text];
   }
 
   /// Runs [statements] in order, stopping at the first error or on

@@ -574,6 +574,8 @@ class _ConnectionDialogState extends ConsumerState<_ConnectionDialog> {
                                     decoration: InputDecoration(
                                       labelText: _engine == DatabaseEngine.redis
                                           ? 'Database index *'
+                                          : _engine == DatabaseEngine.oracle
+                                          ? 'Service name *'
                                           : _engine.databaseOptional
                                           ? 'Database'
                                           : 'Database Name *',
