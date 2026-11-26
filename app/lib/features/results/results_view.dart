@@ -642,6 +642,8 @@ class ResultGrid extends StatefulWidget {
     this.editor,
     this.onSelectedRowChanged,
     this.onFilterByValue,
+    this.sortedBy,
+    this.onSort,
   });
 
   final QueryResult result;
@@ -656,6 +658,13 @@ class ResultGrid extends StatefulWidget {
   /// When set, the cell menu offers to filter the data by a cell's loaded
   /// value (`=`), or to exclude it (`<>`).
   final FilterByValue? onFilterByValue;
+
+  /// When set, header clicks sort the data at its source (e.g. ORDER BY
+  /// over the whole table) rather than the loaded rows: called with the
+  /// column and direction, or null to clear. [sortedBy] is the current
+  /// sort, shown on its header.
+  final ValueChanged<(int column, bool ascending)?>? onSort;
+  final (int column, bool ascending)? sortedBy;
 
   @override
   State<ResultGrid> createState() => _ResultGridState();
@@ -857,6 +866,15 @@ class _ResultGridState extends State<ResultGrid> {
   }
 
   void _sortBy(int column) {
+    if (widget.onSort case final onSort?) {
+      // Ascending, descending, then unsorted, as for loaded rows.
+      onSort(switch (widget.sortedBy) {
+        (final c, true) when c == column => (column, false),
+        (final c, false) when c == column => null,
+        _ => (column, true),
+      });
+      return;
+    }
     setState(() {
       if (_sortColumn == column) {
         if (!_ascending) {
@@ -1168,7 +1186,10 @@ class _ResultGridState extends State<ResultGrid> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final info = result.columns[column];
-    final sorted = _sortColumn == column;
+    final (sortColumn, ascending) = widget.onSort == null
+        ? (_sortColumn, _ascending)
+        : (widget.sortedBy?.$1, widget.sortedBy?.$2 ?? true);
+    final sorted = sortColumn == column;
 
     return InkWell(
       onTap: () => _sortBy(column),
@@ -1197,7 +1218,7 @@ class _ResultGridState extends State<ResultGrid> {
                       if (sorted) ...[
                         const SizedBox(width: 4),
                         Icon(
-                          _ascending
+                          ascending
                               ? Icons.arrow_upward_rounded
                               : Icons.arrow_downward_rounded,
                           size: 13,

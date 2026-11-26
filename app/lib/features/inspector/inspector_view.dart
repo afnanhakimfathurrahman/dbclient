@@ -898,6 +898,28 @@ class _DataPageState extends State<_DataPage> {
                 editor: editor,
                 onSelectedRowChanged: (row) =>
                     setState(() => _selectedRow = row),
+                // Header clicks re-query with ORDER BY, so the whole table
+                // is sorted, not only the loaded rows.
+                sortedBy: sortedColumn(
+                  widget.dialect,
+                  tab.filter,
+                  preview.columns,
+                ),
+                onSort: (sort) {
+                  if (tab.busy) return;
+                  widget.changeFilter(
+                    withOrderBy(
+                      tab.filter,
+                      sort == null
+                          ? null
+                          : columnOrderBy(
+                              widget.dialect,
+                              preview.columns[sort.$1].name,
+                              sort.$2,
+                            ),
+                    ),
+                  );
+                },
                 onFilterByValue: tab.busy
                     ? null
                     : (int column, Object? value, {bool exclude = false}) =>

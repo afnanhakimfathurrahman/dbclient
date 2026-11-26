@@ -66,10 +66,7 @@ void main() {
     test('exclusion and NULL', () {
       expect(valueCondition(mysql, id, 7, exclude: true), "`id` <> '7'");
       expect(valueCondition(pg, name, null), 'name IS NULL');
-      expect(
-        valueCondition(pg, name, null, exclude: true),
-        'name IS NOT NULL',
-      );
+      expect(valueCondition(pg, name, null, exclude: true), 'name IS NOT NULL');
     });
   });
 
@@ -88,6 +85,38 @@ void main() {
         '(x > 1) AND a = 1 order by x',
       );
       expect(addCondition('ORDER BY x', 'a = 1'), 'a = 1 ORDER BY x');
+    });
+  });
+
+  group('header sorting', () {
+    const columns = [
+      ResultColumn(name: 'id', dataType: 'integer'),
+      ResultColumn(name: 'Full Name', dataType: 'text'),
+    ];
+
+    test('withOrderBy replaces or drops the ORDER BY, keeping the WHERE', () {
+      expect(withOrderBy('', 'id'), 'ORDER BY id');
+      expect(withOrderBy('a = 1', 'id DESC'), 'a = 1 ORDER BY id DESC');
+      expect(withOrderBy('a = 1 ORDER BY b', 'id'), 'a = 1 ORDER BY id');
+      expect(withOrderBy('a = 1 ORDER BY b', null), 'a = 1');
+      expect(withOrderBy('ORDER BY b', null), '');
+      expect(withOrderBy('a = 1 -- note', 'id'), 'a = 1 -- note\nORDER BY id');
+    });
+
+    test('columnOrderBy quotes the column', () {
+      expect(columnOrderBy(pg, 'id', true), 'id');
+      expect(columnOrderBy(pg, 'Full Name', false), '"Full Name" DESC');
+      expect(columnOrderBy(mysql, 'id', false), '`id` DESC');
+    });
+
+    test('sortedColumn reads back a single-column sort', () {
+      expect(sortedColumn(pg, '', columns), isNull);
+      expect(sortedColumn(pg, 'a = 1', columns), isNull);
+      expect(sortedColumn(pg, 'ORDER BY id', columns), (0, true));
+      expect(sortedColumn(pg, 'a = 1 order by ID desc', columns), (0, false));
+      expect(sortedColumn(pg, 'ORDER BY "Full Name" ASC', columns), (1, true));
+      expect(sortedColumn(pg, 'ORDER BY id, "Full Name"', columns), isNull);
+      expect(sortedColumn(mysql, 'ORDER BY `id` DESC', columns), (0, false));
     });
   });
 }

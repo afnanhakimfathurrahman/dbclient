@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -25,8 +26,10 @@ import '../keyvalue/redis_view.dart';
 import '../sessions/sessions_view.dart';
 import '../results/results_view.dart';
 import 'format_code.dart';
+import 'find_panel.dart';
 import 'object_link.dart';
 import 'script_files.dart';
+import 'tab_strip.dart';
 import 'sql_autocomplete.dart';
 
 /// Editor tabs plus the active tab's editor and results.
@@ -42,7 +45,7 @@ class Workspace extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _TabStrip(state: state),
+        WorkspaceTabStrip(state: state),
         const Divider(),
         Expanded(
           child: switch (active) {
@@ -67,208 +70,6 @@ class Workspace extends ConsumerWidget {
           },
         ),
       ],
-    );
-  }
-}
-
-class _TabStrip extends ConsumerWidget {
-  const _TabStrip({required this.state});
-
-  final WorkspaceTabsState state;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final connections = ref.watch(connectionsProvider).value ?? const [];
-    final notifier = ref.read(workspaceTabsProvider.notifier);
-    final theme = Theme.of(context);
-
-    return Container(
-      height: 38,
-      color: theme.colorScheme.surfaceContainerLow,
-      child: Row(
-        children: [
-          Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (final tab in state.tabs)
-                  _TabChip(
-                    tab: tab,
-                    active: tab.id == state.activeId,
-                    color: _connectionColor(connections, tab.connectionId),
-                    onTap: () => notifier.activate(tab.id),
-                    onClose: () async {
-                      if (tab is InspectorTab &&
-                          tab.hasUnsavedChanges &&
-                          !await _confirmCloseUnsaved(
-                            context,
-                            tab.object.name,
-                            'Unsaved row edits will be lost.',
-                          )) {
-                        return;
-                      }
-                      if (tab is SavableScript &&
-                          tab.isSaved &&
-                          tab.modified &&
-                          context.mounted &&
-                          !await _confirmCloseUnsaved(
-                            context,
-                            tab.name,
-                            'Changes since the last save will be lost.',
-                          )) {
-                        return;
-                      }
-                      notifier.close(tab.id);
-                    },
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<bool> _confirmCloseUnsaved(
-    BuildContext context,
-    String name,
-    String message,
-  ) async {
-    final close = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Close $name?'),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Discard and close'),
-          ),
-        ],
-      ),
-    );
-    return close ?? false;
-  }
-
-  Color? _connectionColor(List<ConnectionConfig> list, String id) {
-    for (final c in list) {
-      if (c.id == id) return Color(c.color);
-    }
-    return null;
-  }
-}
-
-class _TabChip extends StatelessWidget {
-  const _TabChip({
-    required this.tab,
-    required this.active,
-    required this.color,
-    required this.onTap,
-    required this.onClose,
-  });
-
-  final WorkspaceTab tab;
-  final bool active;
-  final Color? color;
-  final VoidCallback onTap;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: active ? scheme.surfaceContainer : Colors.transparent,
-      child: GestureDetector(
-        // Middle-click closes, like browser tabs.
-        onTertiaryTapUp: (_) => onClose(),
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.only(left: 10, right: 4),
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(
-                  color: active
-                      ? (color ?? scheme.primary)
-                      : Colors.transparent,
-                  width: 2.5,
-                ),
-                right: BorderSide(color: scheme.outlineVariant),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (color != null) ...[
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                ListenableBuilder(
-                  listenable: tab,
-                  builder: (_, _) => tab.busy
-                      ? const SizedBox.square(
-                          dimension: 11,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Icon(
-                          switch (tab) {
-                            InspectorTab() => Icons.table_chart_rounded,
-                            CollectionTab() => Icons.data_object_rounded,
-                            MongoEditorTab() => Icons.terminal_rounded,
-                            RedisTab() => Icons.bolt_rounded,
-                            SessionsTab() => Icons.monitor_heart_outlined,
-                            EditorTab() => Icons.terminal_rounded,
-                          },
-                          size: 14,
-                          color: active
-                              ? (color ?? scheme.primary)
-                              : scheme.onSurfaceVariant,
-                        ),
-                ),
-                const SizedBox(width: 6),
-                // Rebuilt on tab changes: the title marks unsaved edits.
-                ListenableBuilder(
-                  listenable: tab,
-                  builder: (_, _) => Text(
-                    tab.title,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                      color: active
-                          ? scheme.onSurface
-                          : scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                IconButton(
-                  tooltip: 'Close tab',
-                  iconSize: 13,
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.all(4),
-                  icon: const Icon(Icons.close),
-                  onPressed: onClose,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -396,6 +197,9 @@ class _EmptyWorkspace extends ConsumerWidget {
                           keys: 'Ctrl+Shift+↵',
                         ),
                         _ShortcutItem(label: 'Copy Cell', keys: 'Ctrl+C'),
+                        _ShortcutItem(label: 'Find', keys: 'Ctrl+F'),
+                        _ShortcutItem(label: 'Replace', keys: 'Ctrl+H'),
+                        _ShortcutItem(label: 'Toggle Comment', keys: 'Ctrl+/'),
                       ],
                     ),
                   ],
@@ -1068,6 +872,14 @@ class _SqlEditorShortcuts extends DefaultCodeShortcutsActivatorsBuilder {
         SingleActivator(LogicalKeyboardKey.numpadEnter, shift: true),
       ];
     }
+    if (type == CodeShortcutType.replace &&
+        defaultTargetPlatform != TargetPlatform.macOS) {
+      // Ctrl+H as in most IDEs, besides re_editor's Ctrl+Alt+F.
+      return [
+        ...?super.build(type),
+        const SingleActivator(LogicalKeyboardKey.keyH, control: true),
+      ];
+    }
     return super.build(type);
   }
 }
@@ -1140,6 +952,14 @@ class SqlEditor extends StatelessWidget {
       showCursorWhenReadOnly: false,
       wordWrap: false,
       shortcutsActivatorsBuilder: const _SqlEditorShortcuts(),
+      findBuilder: (context, controller, readOnly) =>
+          CodeFindPanel(controller: controller, readOnly: readOnly),
+      // Ctrl/Cmd+/ toggles line comments; MongoDB scripts are JavaScript.
+      commentFormatter: DefaultCodeCommentFormatter(
+        singleLinePrefix: languageName == 'javascript' ? '//' : '--',
+        multiLinePrefix: '/*',
+        multiLineSuffix: '*/',
+      ),
       toolbarController: _SqlContextMenu(this),
       style: CodeEditorStyle(
         fontSize: 14,

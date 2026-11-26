@@ -68,3 +68,50 @@ String addCondition(String filter, String condition) {
   if (where.isEmpty) return '$condition$orderBy';
   return '($where) AND $condition$orderBy';
 }
+
+final _sortTerm = RegExp(r'^(.+?)(?:\s+(asc|desc))?$', caseSensitive: false);
+
+/// [filter] with its ORDER BY replaced by `ORDER BY [orderBy]`, or dropped
+/// when [orderBy] is null; the WHERE condition is kept.
+String withOrderBy(String filter, String? orderBy) {
+  final clause = normalizeFilter(filter);
+  final order = _orderBy.allMatches(clause).lastOrNull;
+  final where = (order == null ? clause : clause.substring(0, order.start))
+      .trim();
+  if (orderBy == null) return where;
+  if (where.isEmpty) return 'ORDER BY $orderBy';
+  // A line comment in the condition would swallow a same-line ORDER BY.
+  final apart = where.contains('--') || where.contains('#') ? '\n' : ' ';
+  return '$where${apart}ORDER BY $orderBy';
+}
+
+/// `ORDER BY` term sorting by [column] for a header click.
+String columnOrderBy(SqlDialect dialect, String column, bool ascending) =>
+    '${dialect.quoteIdent(column)}${ascending ? '' : ' DESC'}';
+
+/// The column of [columns] that [filter] sorts by alone, and whether
+/// ascending; null without an ORDER BY or for any other ordering.
+(int column, bool ascending)? sortedColumn(
+  SqlDialect dialect,
+  String filter,
+  List<ResultColumn> columns,
+) {
+  final clause = normalizeFilter(filter);
+  final order = _orderBy.allMatches(clause).lastOrNull;
+  if (order == null) return null;
+  final term = clause.substring(order.end).trim();
+  final match = _sortTerm.firstMatch(term);
+  if (match == null) return null;
+  final name = match[1]!.trim();
+  final ascending = match[2]?.toLowerCase() != 'desc';
+  for (final (i, column) in columns.indexed) {
+    final quoted = dialect.quoteIdent(column.name);
+    if (name == quoted ||
+        name == column.name ||
+        (quoted == column.name &&
+            name.toLowerCase() == column.name.toLowerCase())) {
+      return (i, ascending);
+    }
+  }
+  return null;
+}
