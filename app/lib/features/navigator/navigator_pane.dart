@@ -14,6 +14,7 @@ import '../../state/data_filter.dart';
 import '../../state/workspace_tabs.dart';
 import '../../state/providers.dart';
 import '../connections/connection_dialog.dart';
+import '../connections/connection_transfer_dialog.dart';
 import '../inspector/dialogs/column_dialog.dart';
 import '../inspector/dialogs/constraint_dialog.dart';
 import '../inspector/dialogs/index_dialog.dart';
@@ -484,6 +485,30 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
                   icon: const Icon(Icons.add, size: 18),
                   onPressed: () => showConnectionDialog(context),
                 ),
+                PopupMenuButton<void Function()>(
+                  tooltip: 'Import or export connections',
+                  icon: const Icon(Icons.more_vert_rounded, size: 18),
+                  onSelected: (action) => action(),
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: () => importConnections(context, ref),
+                      child: const ListTile(
+                        dense: true,
+                        leading: Icon(Icons.file_open_outlined, size: 18),
+                        title: Text('Import connections…'),
+                        subtitle: Text('DB Client, DBeaver, Compass, URIs'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: () => exportConnections(context, ref),
+                      child: const ListTile(
+                        dense: true,
+                        leading: Icon(Icons.file_download_outlined, size: 18),
+                        title: Text('Export connections…'),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -524,6 +549,7 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
               data: (list) => list.isEmpty
                   ? _EmptyConnections(
                       onAdd: () => showConnectionDialog(context),
+                      onImport: () => importConnections(context, ref),
                     )
                   : ListView(
                       padding: const EdgeInsets.only(bottom: 16),
@@ -1560,9 +1586,10 @@ class _Message extends StatelessWidget {
 }
 
 class _EmptyConnections extends StatelessWidget {
-  const _EmptyConnections({required this.onAdd});
+  const _EmptyConnections({required this.onAdd, required this.onImport});
 
   final VoidCallback onAdd;
+  final VoidCallback onImport;
 
   @override
   Widget build(BuildContext context) {
@@ -1602,6 +1629,12 @@ class _EmptyConnections extends StatelessWidget {
               onPressed: onAdd,
               icon: const Icon(Icons.add, size: 16),
               label: const Text('Add Connection'),
+            ),
+            const SizedBox(height: 6),
+            TextButton.icon(
+              onPressed: onImport,
+              icon: const Icon(Icons.file_open_outlined, size: 16),
+              label: const Text('Import Connections'),
             ),
           ],
         ),

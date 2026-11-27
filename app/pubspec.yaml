@@ -55,6 +55,7 @@ dependencies:
   mysql_client: ^0.0.27
   mssql: ^0.2.0
   oracledb: ^1.6.0
+  pointycastle: ^4.0.0
 
 dev_dependencies:
   flutter_test:
