@@ -9,6 +9,7 @@ import '../../app/engine_style.dart';
 import '../../app/theme.dart';
 import '../../drivers/connection_uri.dart';
 import '../../drivers/driver.dart';
+import '../../drivers/query_guard.dart';
 import '../../drivers/registry.dart';
 import '../../state/cancel_scope.dart';
 import '../../state/providers.dart';
@@ -59,6 +60,7 @@ class _ConnectionDialogState extends ConsumerState<_ConnectionDialog> {
 
   // MongoDB-only settings, stored in [ConnectionConfig.options].
   late bool _srv = widget.existing?.options['srv'] == 'true';
+  late bool _readOnly = widget.existing?.readOnly ?? false;
   late final _authSource = TextEditingController(
     text: widget.existing?.options['authSource'],
   );
@@ -198,6 +200,7 @@ class _ConnectionDialogState extends ConsumerState<_ConnectionDialog> {
       color: _color,
       savePassword: _savePassword,
       options: {
+        if (_readOnly) 'readOnly': 'true',
         if (_engine == DatabaseEngine.mongodb) ...{
           if (_srv) 'srv': 'true',
           if (_authSource.text.trim().isNotEmpty)
@@ -253,6 +256,10 @@ class _ConnectionDialogState extends ConsumerState<_ConnectionDialog> {
               ? _password.text
               : null,
         );
+    // An open session keeps the old setting; reconnect to apply it.
+    if (widget.existing case final old? when old.readOnly != config.readOnly) {
+      await ref.read(sessionsProvider.notifier).disconnect(config.id);
+    }
     if (mounted) Navigator.of(context).pop(config);
   }
 
@@ -695,6 +702,23 @@ class _ConnectionDialogState extends ConsumerState<_ConnectionDialog> {
                               ),
                               subtitle: const Text(
                                 'Credentials stored encrypted in platform secure vault',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                              contentPadding: EdgeInsets.zero,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              dense: true,
+                            ),
+                            CheckboxListTile(
+                              value: _readOnly,
+                              onChanged: (v) =>
+                                  setState(() => _readOnly = v ?? false),
+                              title: const Text(
+                                'Read-only',
+                                style: TextStyle(fontSize: 12.5),
+                              ),
+                              subtitle: const Text(
+                                'Only reads run; changes to data or schema '
+                                'are refused',
                                 style: TextStyle(fontSize: 11),
                               ),
                               contentPadding: EdgeInsets.zero,
@@ -1164,10 +1188,30 @@ Future<DatabaseDriver?> connectWithPrompt(
   // A slow connect gets a notice with Cancel; a quick one shows nothing.
   final messenger = context.mounted ? ScaffoldMessenger.maybeOf(context) : null;
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? notice;
+  // Snack bars queue, and closing one that isn't on screen would hide
+  // another (or assert). So the notice is closed only while it shows; one
+  // still queued when connecting ends closes itself when it comes up.
+  var done = false;
+  var shown = false;
+  var closed = false;
+  void closeNotice() {
+    if (shown && !closed) notice?.close();
+  }
+
   final noticeTimer = Timer(const Duration(milliseconds: 600), () {
     notice = messenger?.showSnackBar(
       SnackBar(
-        content: Text('Connecting to ${config.name}…'),
+        content: _OnShown(
+          onShown: () {
+            shown = true;
+            if (done) {
+              WidgetsBinding.instance.addPostFrameCallback(
+                (_) => closeNotice(),
+              );
+            }
+          },
+          child: Text('Connecting to ${config.name}…'),
+        ),
         duration: const Duration(minutes: 2),
         action: SnackBarAction(
           label: 'Cancel',
@@ -1175,6 +1219,7 @@ Future<DatabaseDriver?> connectWithPrompt(
         ),
       ),
     );
+    notice?.closed.then((_) => closed = true);
   });
   try {
     final driver = await sessions.connect(config, password);
@@ -1195,8 +1240,32 @@ Future<DatabaseDriver?> connectWithPrompt(
     return null;
   } finally {
     noticeTimer.cancel();
-    notice?.close();
+    done = true;
+    closeNotice();
   }
+}
+
+/// Calls [onShown] once, when [child] is first built: for a snack bar,
+/// when it reaches the screen rather than when it is queued.
+class _OnShown extends StatefulWidget {
+  const _OnShown({required this.onShown, required this.child});
+
+  final VoidCallback onShown;
+  final Widget child;
+
+  @override
+  State<_OnShown> createState() => _OnShownState();
+}
+
+class _OnShownState extends State<_OnShown> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onShown();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// [connectWithPrompt] for SQL work: null unless the engine is relational.

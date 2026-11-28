@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:postgres/postgres.dart' as pg;
 
 import '../driver.dart';
+import '../query_guard.dart';
 import '../sql_dialect.dart';
 import 'postgres_sql.dart';
 
@@ -48,6 +49,11 @@ class PostgresDriver implements SqlDriver {
       TlsMode.require => pg.SslMode.require,
       TlsMode.verifyFull => pg.SslMode.verifyFull,
     },
+    // Enforced by the server too, beyond the app's own statement check.
+    onOpen: config.readOnly
+        ? (c) =>
+              c.execute('SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY')
+        : null,
   );
 
   pg.Connection get _queryConn => _query ?? (throw _notConnected());

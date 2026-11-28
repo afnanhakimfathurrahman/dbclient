@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../driver.dart';
 import '../key_value.dart';
+import '../query_guard.dart';
 import 'resp.dart';
 
 /// One Redis connection with pipelining: commands are written immediately
@@ -202,12 +203,22 @@ class RedisDriver implements KeyValueDriver {
     return reply;
   }
 
+  /// Throws on a read-only connection if [args] may write.
+  void _writable(List<String> args) {
+    if (config.readOnly && isRedisWrite(args)) {
+      throw readOnlyError(args.first.toUpperCase());
+    }
+  }
+
   @override
-  Future<Object?> run(int db, List<String> args) async =>
-      _check(await _send(db, args));
+  Future<Object?> run(int db, List<String> args) async {
+    _writable(args);
+    return _check(await _send(db, args));
+  }
 
   @override
   Future<Object?> console(int db, List<String> args) async {
+    _writable(args);
     var connection = _console;
     if (connection == null) {
       connection = _console = await _open(maxArrayItems: consoleMaxArrayItems);

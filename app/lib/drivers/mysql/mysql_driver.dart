@@ -5,6 +5,7 @@ import 'package:mysql_client/exception.dart';
 import 'package:mysql_client/mysql_client.dart';
 
 import '../driver.dart';
+import '../query_guard.dart';
 import '../sql_dialect.dart';
 
 /// MySQL and MariaDB via mysql_client.
@@ -62,6 +63,10 @@ class MySqlDriver implements SqlDriver {
       databaseName: config.database.isEmpty ? null : config.database,
     ).timeout(_timeout);
     await connection.connect(timeoutMs: _timeout.inMilliseconds);
+    // Enforced by the server too, beyond the app's own statement check.
+    if (config.readOnly) {
+      await connection.execute('SET SESSION TRANSACTION READ ONLY');
+    }
     return connection;
   }
 

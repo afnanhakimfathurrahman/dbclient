@@ -11,6 +11,7 @@ import '../drivers/driver.dart';
 import '../drivers/key_value.dart';
 import '../drivers/mongodb/mongo_json.dart';
 import '../drivers/mongodb/mongo_shell.dart';
+import '../drivers/query_guard.dart';
 import '../drivers/redis/resp.dart';
 import '../drivers/sql_splitter.dart';
 import 'cancel_scope.dart';
@@ -283,6 +284,10 @@ class InspectorTab extends WorkspaceTab {
     _setEditor(null);
     if (!object.kind.isTable) {
       _readOnlyReason = '${object.kind.label}s are read-only here';
+      return;
+    }
+    if (driver.config.readOnly) {
+      _readOnlyReason = 'Read-only connection';
       return;
     }
     if (!driver.features.contains(SqlFeature.rowEditing)) {

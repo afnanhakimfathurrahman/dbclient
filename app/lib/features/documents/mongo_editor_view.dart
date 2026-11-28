@@ -14,7 +14,9 @@ import '../../state/workspace_tabs.dart';
 import '../ai/ask_ai_dialog.dart';
 import '../common/running_indicator.dart';
 import '../connections/connection_dialog.dart';
+import '../editor/production_guard.dart';
 import '../editor/format_code.dart';
+import '../editor/key_bar.dart';
 import '../editor/script_files.dart';
 import '../editor/sql_autocomplete.dart';
 import '../editor/workspace.dart';
@@ -87,6 +89,9 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
 
   double _editorFraction = 0.45;
 
+  /// Focus is in the editor; shows the key bar on phones.
+  bool _editorFocused = false;
+
   MongoEditorTab get tab => widget.tab;
 
   Future<void> _run({required bool script}) async {
@@ -101,6 +106,10 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
     final statements = script ? tab.allStatements() : [?tab.currentStatement()];
     if (statements.isEmpty) {
       _snack('Nothing to run.');
+      return;
+    }
+    if (!await confirmMongoRun(context, config, statements.join('\n')) ||
+        !mounted) {
       return;
     }
     final driver = await connectWithPrompt(context, ref, config);
@@ -207,22 +216,44 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
                     60.0,
                     (available - 60).clamp(60.0, double.infinity),
                   );
+                  final toolbar = SizedBox(
+                    height: toolbarHeight,
+                    child: _toolbar(runKey, scriptKey),
+                  );
+                  final editor = Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onFocusChange: (f) => setState(() => _editorFocused = f),
+                    child: SqlEditor(
+                      controller: tab.controller,
+                      completion: _completion,
+                      languageName: 'javascript',
+                      language: langJavascript,
+                    ),
+                  );
+                  // Typing on a phone: the editor gets the room above the
+                  // keyboard, with the key bar; results return after.
+                  if (keyBarSupported &&
+                      _editorFocused &&
+                      MediaQuery.viewInsetsOf(context).bottom > 0) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        toolbar,
+                        Expanded(child: editor),
+                        EditorKeyBar(
+                          controller: tab.controller,
+                          tokens: mongoKeyBarTokens,
+                          onRun: tab.busy ? null : () => _run(script: false),
+                        ),
+                      ],
+                    );
+                  }
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(
-                        height: toolbarHeight,
-                        child: _toolbar(runKey, scriptKey),
-                      ),
-                      SizedBox(
-                        height: editorHeight,
-                        child: SqlEditor(
-                          controller: tab.controller,
-                          completion: _completion,
-                          languageName: 'javascript',
-                          language: langJavascript,
-                        ),
-                      ),
+                      toolbar,
+                      SizedBox(height: editorHeight, child: editor),
                       HorizontalSplitter(
                         onDragUpdate: (dy) => setState(() {
                           _editorFraction = ((editorHeight + dy) / available)

@@ -18,6 +18,7 @@ import '../../state/providers.dart';
 import '../../state/workspace_tabs.dart';
 import '../common/running_indicator.dart';
 import '../connections/connection_dialog.dart';
+import '../editor/production_guard.dart';
 import '../editor/sql_autocomplete.dart';
 import '../editor/sql_completion.dart';
 import '../editor/workspace.dart';
@@ -106,6 +107,7 @@ class InspectorView extends ConsumerWidget {
         ? null
         : await connectSqlWithPrompt(context, ref, config);
     if (driver == null) throw const DriverException('Not connected');
+    checkReadOnlySql(config!, statements);
     await driver.executeAll(statements);
   }
 

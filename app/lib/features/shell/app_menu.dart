@@ -42,8 +42,8 @@ Future<void> showAppAbout(BuildContext context, WidgetRef ref) async {
   );
 }
 
-class _Entry {
-  const _Entry(this.label, this.icon, this.onPressed, {this.shortcut});
+class AppAction {
+  const AppAction(this.label, this.icon, this.onPressed, {this.shortcut});
 
   final String label;
   final IconData icon;
@@ -51,60 +51,62 @@ class _Entry {
   final AppShortcut? shortcut;
 }
 
-List<(String, List<_Entry>)> _menus(BuildContext context, WidgetRef ref) => [
-  (
-    'File',
+/// The menus: (title, actions). Also searched by the command palette.
+List<(String, List<AppAction>)> appMenus(BuildContext context, WidgetRef ref) =>
     [
-      _Entry(
-        'New SQL Query',
-        Icons.add_rounded,
-        () => openNewSqlEditor(context, ref),
-        shortcut: AppShortcut.newQuery,
+      (
+        'File',
+        [
+          AppAction(
+            'New SQL Query',
+            Icons.add_rounded,
+            () => openNewSqlEditor(context, ref),
+            shortcut: AppShortcut.newQuery,
+          ),
+          AppAction(
+            'Open SQL File…',
+            Icons.file_open_outlined,
+            () => openSqlFile(context, ref),
+            shortcut: AppShortcut.openFile,
+          ),
+          AppAction(
+            'New Connection…',
+            Icons.cable_rounded,
+            () => showConnectionDialog(context),
+          ),
+        ],
       ),
-      _Entry(
-        'Open SQL File…',
-        Icons.file_open_outlined,
-        () => openSqlFile(context, ref),
-        shortcut: AppShortcut.openFile,
+      (
+        'Settings',
+        [
+          AppAction(
+            'Keyboard Shortcuts…',
+            Icons.keyboard_rounded,
+            () => showShortcutsDialog(context),
+          ),
+          AppAction(
+            'AI Assistant…',
+            Icons.auto_awesome_outlined,
+            () => showAiSettingsDialog(context),
+          ),
+        ],
       ),
-      _Entry(
-        'New Connection…',
-        Icons.cable_rounded,
-        () => showConnectionDialog(context),
+      (
+        'Help',
+        [
+          AppAction(
+            'Terms & Privacy',
+            Icons.privacy_tip_outlined,
+            () => showTermsDialog(context),
+          ),
+          AppAction(
+            'About DB Client',
+            Icons.info_outline_rounded,
+            () => showAppAbout(context, ref),
+          ),
+        ],
       ),
-    ],
-  ),
-  (
-    'Settings',
-    [
-      _Entry(
-        'Keyboard Shortcuts…',
-        Icons.keyboard_rounded,
-        () => showShortcutsDialog(context),
-      ),
-      _Entry(
-        'AI Assistant…',
-        Icons.auto_awesome_outlined,
-        () => showAiSettingsDialog(context),
-      ),
-    ],
-  ),
-  (
-    'Help',
-    [
-      _Entry(
-        'Terms & Privacy',
-        Icons.privacy_tip_outlined,
-        () => showTermsDialog(context),
-      ),
-      _Entry(
-        'About DB Client',
-        Icons.info_outline_rounded,
-        () => showAppAbout(context, ref),
-      ),
-    ],
-  ),
-];
+    ];
 
 /// Desktop menu bar.
 class AppMenuBar extends ConsumerWidget {
@@ -125,7 +127,7 @@ class AppMenuBar extends ConsumerWidget {
         padding: WidgetStatePropertyAll(EdgeInsets.zero),
       ),
       children: [
-        for (final (title, entries) in _menus(context, ref))
+        for (final (title, entries) in appMenus(context, ref))
           SubmenuButton(
             style: SubmenuButton.styleFrom(
               textStyle: const TextStyle(fontSize: 12.5),
@@ -163,7 +165,7 @@ class AppOverflowMenu extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final menus = _menus(context, ref);
+    final menus = appMenus(context, ref);
     return PopupMenuButton<VoidCallback>(
       tooltip: 'Menu',
       icon: const Icon(Icons.more_vert_rounded),

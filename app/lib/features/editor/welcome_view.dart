@@ -295,7 +295,7 @@ class _ActionCard extends StatelessWidget {
 
 /// Connects to [config] and opens what suits its engine: a SQL editor, a
 /// MongoDB shell or the Redis key browser.
-Future<void> _openConnection(
+Future<void> openConnectionTab(
   BuildContext context,
   WidgetRef ref,
   ConnectionConfig config,
@@ -352,7 +352,7 @@ class _Recents extends ConsumerWidget {
                   c.engine.label,
                   ?connectionColorLabels[c.color],
                 ].join(' · '),
-                onTap: () => _openConnection(context, ref, c),
+                onTap: () => openConnectionTab(context, ref, c),
               ),
           ],
         ),

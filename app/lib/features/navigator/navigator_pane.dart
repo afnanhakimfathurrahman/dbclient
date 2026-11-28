@@ -1,19 +1,23 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/engine_style.dart';
 import '../../app/theme.dart';
 import '../../drivers/create_sql.dart';
 import '../../drivers/document.dart';
 import '../../drivers/driver.dart';
 import '../../drivers/sql_dialect.dart';
 import '../../drivers/sql_splitter.dart';
+import '../../state/connection_grouping.dart';
 import '../../state/data_filter.dart';
 import '../../state/workspace_tabs.dart';
 import '../../state/providers.dart';
 import '../connections/connection_dialog.dart';
+import '../editor/production_guard.dart';
 import '../connections/connection_transfer_dialog.dart';
 import '../inspector/dialogs/column_dialog.dart';
 import '../inspector/dialogs/constraint_dialog.dart';
@@ -141,6 +145,7 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
     final driver = await connectSqlWithPrompt(context, ref, config);
     if (driver == null) throw const DriverException('Not connected');
     final statements = [for (final s in splitSql(sql)) s.text];
+    checkReadOnlySql(config, statements);
     if (statements.length == 1) {
       await driver.execute(statements.single);
     } else {
@@ -485,6 +490,14 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
                   icon: const Icon(Icons.add, size: 18),
                   onPressed: () => showConnectionDialog(context),
                 ),
+                _GroupByMenu(
+                  groupKeys: () => [
+                    for (final g in _groups(
+                      connections.value ?? const [],
+                      ref.read(connectionGroupingProvider).groupBy,
+                    )) ...[g.key, for (final s in g.subgroups) s.key],
+                  ],
+                ),
                 PopupMenuButton<void Function()>(
                   tooltip: 'Import or export connections',
                   icon: const Icon(Icons.more_vert_rounded, size: 18),
@@ -553,9 +566,7 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
                     )
                   : ListView(
                       padding: const EdgeInsets.only(bottom: 16),
-                      children: [
-                        for (final config in list) ..._connectionNodes(config),
-                      ],
+                      children: _groupedNodes(list),
                     ),
             ),
           ),
@@ -564,7 +575,53 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
     );
   }
 
-  List<Widget> _connectionNodes(ConnectionConfig config) {
+  /// The connection rows, under collapsible group headers unless grouping
+  /// is off. Every group shows while filtering, so matches stay visible.
+  List<Widget> _groupedNodes(List<ConnectionConfig> list) {
+    final grouping = ref.watch(connectionGroupingProvider);
+    if (grouping.groupBy == ConnectionGroupBy.none) {
+      return [for (final c in list) ..._connectionNodes(c)];
+    }
+    final sessions = ref.watch(sessionsProvider);
+    final notifier = ref.read(connectionGroupingProvider.notifier);
+    bool open(_ConnectionGroup g) =>
+        _filter.isNotEmpty || !grouping.collapsed.contains(g.key);
+    Widget header(_ConnectionGroup g, {int depth = 0}) => _GroupHeader(
+      depth: depth,
+      group: g,
+      expanded: open(g),
+      connected: g.connections
+          .where((c) => sessions[c.id]?.status == SessionStatus.connected)
+          .length,
+      onTap: () => notifier.toggle(g.key),
+    );
+    final byTagOnly = grouping.groupBy == ConnectionGroupBy.tag;
+    // Children sit to the right of an indent guide, as in VS Code's tree.
+    return [
+      for (final g in _groups(list, grouping.groupBy)) ...[
+        header(g),
+        if (open(g))
+          if (g.subgroups.isEmpty)
+            for (final c in g.connections)
+              for (final row in _connectionNodes(c, showEngine: byTagOnly))
+                _IndentGuide(child: row)
+          else
+            for (final s in g.subgroups) ...[
+              _IndentGuide(child: header(s, depth: 1)),
+              if (open(s))
+                for (final c in s.connections)
+                  for (final row in _connectionNodes(c, showEngine: false))
+                    _IndentGuide(child: _IndentGuide(child: row)),
+            ],
+      ],
+    ];
+  }
+
+  /// [showEngine] off when the group already names the engine.
+  List<Widget> _connectionNodes(
+    ConnectionConfig config, {
+    bool showEngine = true,
+  }) {
     final session = ref.watch(sessionsProvider.select((s) => s[config.id]));
     final key = 'c:${config.id}';
     final expanded =
@@ -581,7 +638,8 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
               ref.read(sessionsProvider.notifier).disconnect(config.id),
         ),
         label: config.name,
-        subtitle: '${config.engine.label} · ${config.displayAddress}',
+        description: showEngine ? config.engine.label : null,
+        tooltip: '${config.engine.label} · ${config.displayAddress}',
         onTap: () => _toggleConnection(config),
         onContextMenu: _menuFor(_connectionActions(config)),
         trailing: PopupMenuButton<String>(
@@ -1275,6 +1333,284 @@ enum _ObjectFolder {
   final SqlFeature? feature;
 }
 
+class _ConnectionGroup {
+  const _ConnectionGroup({
+    required this.key,
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.connections,
+    this.subgroups = const [],
+  });
+
+  /// Saved in the collapsed set; nested keys include the parent's.
+  final String key;
+  final String label;
+  final IconData icon;
+  final Color color;
+  final List<ConnectionConfig> connections;
+  final List<_ConnectionGroup> subgroups;
+}
+
+/// Groups [list] by [groupBy], in tag order and engine order; empty groups
+/// are left out and connections keep their order.
+List<_ConnectionGroup> _groups(
+  List<ConnectionConfig> list,
+  ConnectionGroupBy groupBy, {
+  String parentKey = '',
+}) {
+  List<_ConnectionGroup> byTag() {
+    int rank(int color) {
+      final i = connectionColors.indexOf(color);
+      return i < 0 ? connectionColors.length : i;
+    }
+
+    final colors = {for (final c in list) c.color}.toList()
+      ..sort((a, b) => rank(a).compareTo(rank(b)));
+    // Colors not in the palette all share one "Custom" group.
+    final keys = <String>{};
+    return [
+      for (final color in colors)
+        if (keys.add(connectionColorLabels[color] ?? 'custom'))
+          _tagGroup(list, color, parentKey, groupBy),
+    ];
+  }
+
+  List<_ConnectionGroup> byEngine() => [
+    for (final engine in DatabaseEngine.values)
+      if (list.where((c) => c.engine == engine).toList() case final items
+          when items.isNotEmpty)
+        _ConnectionGroup(
+          key: '${parentKey}e:${engine.name}',
+          label: engine.label,
+          icon: engine.icon,
+          color: engine.accent,
+          connections: items,
+        ),
+  ];
+
+  return switch (groupBy) {
+    ConnectionGroupBy.none => const [],
+    ConnectionGroupBy.tag || ConnectionGroupBy.tagThenEngine => byTag(),
+    ConnectionGroupBy.engine => byEngine(),
+  };
+}
+
+_ConnectionGroup _tagGroup(
+  List<ConnectionConfig> list,
+  int color,
+  String parentKey,
+  ConnectionGroupBy groupBy,
+) {
+  final label = connectionColorLabels[color];
+  final items = [
+    for (final c in list)
+      if (label == null
+          ? connectionColorLabels[c.color] == null
+          : c.color == color)
+        c,
+  ];
+  final key = '${parentKey}t:${label ?? 'custom'}';
+  return _ConnectionGroup(
+    key: key,
+    label: label ?? 'Custom',
+    icon: Icons.circle,
+    // Custom colors differ per connection, so the group gets a neutral one.
+    color: label == null ? const Color(0xFF858585) : Color(color),
+    connections: items,
+    subgroups: groupBy == ConnectionGroupBy.tagThenEngine
+        ? _groups(items, ConnectionGroupBy.engine, parentKey: '$key/')
+        : const [],
+  );
+}
+
+/// Header row of a group of connections, styled like a folder in VS Code's
+/// tree: flat, highlighted on hover, with a count badge.
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({
+    required this.depth,
+    required this.group,
+    required this.expanded,
+    required this.connected,
+    required this.onTap,
+  });
+
+  final int depth;
+  final _ConnectionGroup group;
+  final bool expanded;
+  final int connected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final count = group.connections.length;
+    return InkWell(
+      borderRadius: BorderRadius.circular(4),
+      onTap: onTap,
+      child: Container(
+        height: 28,
+        padding: const EdgeInsets.only(left: 4, right: 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 18,
+              child: Icon(
+                expanded ? Icons.expand_more : Icons.chevron_right,
+                size: 16,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            SizedBox(
+              width: 14,
+              child: Icon(
+                group.icon,
+                size: group.icon == Icons.circle ? 9 : 14,
+                color: group.color,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                group.label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: depth == 0 ? 13 : 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurface,
+                ),
+              ),
+            ),
+            if (connected > 0)
+              Tooltip(
+                message: '$connected connected',
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF23D18B),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        '$connected',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            Container(
+              constraints: const BoxConstraints(minWidth: 18),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Text(
+                '$count',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Indents [child] past a thin vertical guide line; nested guides line up
+/// with their parent's chevron.
+class _IndentGuide extends StatelessWidget {
+  const _IndentGuide({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(left: 12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: scheme.outlineVariant.withValues(alpha: 0.6),
+            ),
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Picks how connections are grouped; also collapses or expands them all.
+class _GroupByMenu extends ConsumerWidget {
+  const _GroupByMenu({required this.groupKeys});
+
+  /// Keys of the groups currently shown.
+  final List<String> Function() groupKeys;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final grouping = ref.watch(connectionGroupingProvider);
+    final notifier = ref.read(connectionGroupingProvider.notifier);
+    final grouped = grouping.groupBy != ConnectionGroupBy.none;
+    return PopupMenuButton<VoidCallback>(
+      tooltip: 'Group connections',
+      icon: const Icon(Icons.workspaces_outline, size: 18),
+      onSelected: (action) => action(),
+      itemBuilder: (_) => [
+        const PopupMenuItem(
+          enabled: false,
+          height: 28,
+          child: Text('GROUP BY', style: TextStyle(fontSize: 10)),
+        ),
+        for (final g in ConnectionGroupBy.values)
+          CheckedPopupMenuItem(
+            value: () => notifier.groupBy(g),
+            checked: grouping.groupBy == g,
+            child: Text(g.label),
+          ),
+        if (grouped) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem(
+            value: notifier.expandAll,
+            child: const ListTile(
+              dense: true,
+              leading: Icon(Icons.unfold_more_rounded, size: 18),
+              title: Text('Expand all'),
+            ),
+          ),
+          PopupMenuItem(
+            value: () => notifier.collapseAll(groupKeys()),
+            child: const ListTile(
+              dense: true,
+              leading: Icon(Icons.unfold_less_rounded, size: 18),
+              title: Text('Collapse all'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _FolderRow extends StatelessWidget {
   const _FolderRow({
     required this.depth,
@@ -1314,13 +1650,76 @@ class _FolderRow extends StatelessWidget {
   }
 }
 
+/// Tracks whether the pointer is over [child], for [_RevealOnHover].
+class _HoverScope extends StatefulWidget {
+  const _HoverScope({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_HoverScope> createState() => _HoverScopeState();
+}
+
+class _HoverScopeState extends State<_HoverScope> {
+  final _hovered = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    _hovered.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => _hovered.value = true,
+    onExit: (_) => _hovered.value = false,
+    child: _HoverState(hovered: _hovered, child: widget.child),
+  );
+}
+
+class _HoverState extends InheritedWidget {
+  const _HoverState({required this.hovered, required super.child});
+
+  final ValueNotifier<bool> hovered;
+
+  @override
+  bool updateShouldNotify(_HoverState old) => hovered != old.hovered;
+}
+
+/// Shows [child] only while the row is hovered, as VS Code does with row
+/// actions; always on touch screens, which have no hover.
+class _RevealOnHover extends StatelessWidget {
+  const _RevealOnHover({required this.child});
+
+  final Widget child;
+
+  static final _touch = Platform.isAndroid || Platform.isIOS;
+
+  @override
+  Widget build(BuildContext context) {
+    final hovered = context
+        .dependOnInheritedWidgetOfExactType<_HoverState>()
+        ?.hovered;
+    if (_touch || hovered == null) return child;
+    return ValueListenableBuilder(
+      valueListenable: hovered,
+      // Kept in the layout, so the row doesn't shift on hover.
+      builder: (context, on, child) => Opacity(
+        opacity: on ? 1 : 0,
+        child: IgnorePointer(ignoring: !on, child: child),
+      ),
+      child: child,
+    );
+  }
+}
+
 class _TreeRow extends StatelessWidget {
   const _TreeRow({
     required this.depth,
     required this.leading,
     required this.label,
     this.expanded,
-    this.subtitle,
+    this.description,
     this.detail,
     this.tooltip,
     this.trailing,
@@ -1335,7 +1734,9 @@ class _TreeRow extends StatelessWidget {
   final bool? expanded;
   final Widget leading;
   final String label;
-  final String? subtitle;
+
+  /// Muted text on the same line, after [label].
+  final String? description;
   final String? detail;
   final String? tooltip;
   final Widget? trailing;
@@ -1370,7 +1771,7 @@ class _TreeRow extends StatelessWidget {
           builder: (context, constraints) {
             final maxDetailWidth = constraints.maxWidth * 0.45;
             return SizedBox(
-              height: subtitle == null ? 28 : 44,
+              height: 28,
               child: Row(
                 children: [
                   SizedBox(
@@ -1389,22 +1790,25 @@ class _TreeRow extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          label,
+                        Text.rich(
+                          TextSpan(
+                            text: label,
+                            children: [
+                              // Muted text after the name, as in VS Code.
+                              if (description != null)
+                                TextSpan(
+                                  text: '  $description',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                            ],
+                          ),
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,
                           style: const TextStyle(fontSize: 13),
                         ),
-                        if (subtitle != null)
-                          Text(
-                            subtitle!,
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontSize: 11,
-                            ),
-                          ),
                       ],
                     ),
                   ),
@@ -1444,7 +1848,7 @@ class _TreeRow extends StatelessWidget {
                         ),
                       ),
                     ),
-                  ?trailing,
+                  if (trailing != null) _RevealOnHover(child: trailing!),
                 ],
               ),
             );
@@ -1452,7 +1856,15 @@ class _TreeRow extends StatelessWidget {
         ),
       ),
     );
-    return tooltip == null ? row : Tooltip(message: tooltip!, child: row);
+    return _HoverScope(
+      child: tooltip == null
+          ? row
+          : Tooltip(
+              message: tooltip!,
+              waitDuration: const Duration(milliseconds: 600),
+              child: row,
+            ),
+    );
   }
 }
 

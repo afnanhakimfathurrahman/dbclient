@@ -11,6 +11,7 @@ import '../editor/script_files.dart';
 import '../editor/workspace.dart';
 import '../navigator/navigator_pane.dart';
 import 'app_menu.dart';
+import 'command_palette.dart';
 
 /// App shell: unified top bar, resizable navigator pane, and workspace.
 /// Adapts gracefully to desktop, tablet, and mobile form factors.
@@ -40,6 +41,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       bindings: ref.watch(keyBindingsProvider).callbacks({
         AppShortcut.newQuery: _handleNewQuery,
         AppShortcut.openFile: () => openSqlFile(context, ref),
+        AppShortcut.commandPalette: () => showCommandPalette(context, ref),
       }),
       child: Focus(autofocus: true, child: _buildLayout(theme, scheme)),
     );
@@ -74,6 +76,11 @@ class _HomePageState extends ConsumerState<HomePage> {
                   tooltip: 'New SQL editor',
                   icon: const Icon(Icons.add_circle_outline_rounded),
                   onPressed: _handleNewQuery,
+                ),
+                IconButton(
+                  tooltip: 'Search everything',
+                  icon: const Icon(Icons.search_rounded),
+                  onPressed: () => showCommandPalette(context, ref),
                 ),
                 const _ThemePicker(),
                 const AppOverflowMenu(),
@@ -294,6 +301,12 @@ class _DesktopTopBar extends ConsumerWidget {
             tooltip: 'AI assistant',
             icon: const Icon(Icons.auto_awesome_outlined, size: 18),
             onPressed: () => showAiSettingsDialog(context),
+          ),
+          IconButton(
+            tooltip:
+                'Search everything (${ref.watch(keyBindingsProvider).label(AppShortcut.commandPalette)})',
+            icon: const Icon(Icons.search_rounded, size: 18),
+            onPressed: () => showCommandPalette(context, ref),
           ),
           const _ThemePicker(iconSize: 18),
         ],

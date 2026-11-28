@@ -5,6 +5,7 @@ import 'package:mongo_dart/mongo_dart.dart' as mongo;
 
 import '../document.dart';
 import '../driver.dart';
+import '../query_guard.dart';
 
 /// MongoDB via mongo_dart (server 3.6+).
 ///
@@ -90,6 +91,11 @@ class MongoDriver implements DocumentDriver {
     });
   }
 
+  /// Throws on a read-only connection if [write].
+  void _writable(bool write, String what) {
+    if (write && config.readOnly) throw readOnlyError(what);
+  }
+
   @override
   Future<void> close() async {
     final dbs = _dbs.values.toList();
@@ -161,6 +167,7 @@ class MongoDriver implements DocumentDriver {
   @override
   Future<void> createCollection(String database, String name) =>
       _guardIn(database, () async {
+        _writable(true, 'creating a collection');
         final reply = await (await _db(database)).createCollection(name);
         // Server errors (e.g. NamespaceExists) come back as ok: 0.
         if (reply['ok'] != 1) {
@@ -240,6 +247,7 @@ class MongoDriver implements DocumentDriver {
     List<Map<String, dynamic>> pipeline, {
     int limit = 20,
   }) => _guardIn(database, () async {
+    _writable(isMongoWritePipeline(pipeline), r'$out and $merge');
     final watch = Stopwatch()..start();
     final coll = await _collection(database, collection);
     final docs = await coll.modernAggregate([
@@ -278,6 +286,7 @@ class MongoDriver implements DocumentDriver {
     String collection,
     Map<String, dynamic> document,
   ) => _guardIn(database, () async {
+    _writable(true, 'inserting');
     final result = await (await _collection(
       database,
       collection,
@@ -293,6 +302,7 @@ class MongoDriver implements DocumentDriver {
     Map<String, dynamic> filter,
     Map<String, dynamic> update,
   ) => _guardIn(database, () async {
+    _writable(true, 'updating');
     final result = await (await _collection(
       database,
       collection,
@@ -312,6 +322,7 @@ class MongoDriver implements DocumentDriver {
     String collection,
     Map<String, dynamic> filter,
   ) => _guardIn(database, () async {
+    _writable(true, 'deleting');
     final result = await (await _collection(
       database,
       collection,
@@ -329,6 +340,7 @@ class MongoDriver implements DocumentDriver {
     String database,
     Map<String, dynamic> command,
   ) => _guardIn(database, () async {
+    _writable(isMongoWriteCommand(command), "'${command.keys.firstOrNull}'");
     final reply = await (await _db(database))
         .runCommand(command.cast<String, Object>());
     if (reply['ok'] != 1) {

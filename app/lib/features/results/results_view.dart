@@ -11,6 +11,7 @@ import '../../drivers/value_format.dart';
 import '../../state/data_editor.dart';
 import '../../state/workspace_tabs.dart';
 import 'export_dialog.dart';
+import 'row_detail.dart';
 
 /// Results of the tab's last run: a grid for result sets, a message for
 /// other statements, or the error.
@@ -987,6 +988,7 @@ class _ResultGridState extends State<ResultGrid> {
         const PopupMenuItem(value: 'value', child: Text('Copy value')),
         const PopupMenuItem(value: 'row', child: Text('Copy row')),
         const PopupMenuItem(value: 'view', child: Text('View value…')),
+        const PopupMenuItem(value: 'viewRow', child: Text('View row…')),
         if (filterBy != null) ...[
           const PopupMenuDivider(),
           PopupMenuItem(
@@ -1042,10 +1044,48 @@ class _ResultGridState extends State<ResultGrid> {
         _copy(_rowAsTsv(row));
       case 'view':
         _showValue(row, column);
+      case 'viewRow':
+        _showRow(row);
       case 'filter':
         filterBy?.call(column, _valueAt(row, column));
       case 'exclude':
         filterBy?.call(column, _valueAt(row, column), exclude: true);
+    }
+  }
+
+  /// Shows grid row [row] as name: value pairs, with previous and next. A
+  /// bottom sheet on phones, a dialog elsewhere.
+  void _showRow(int row) {
+    String? valueAt(int r, int c) {
+      if (editor?.stagedAt(_dataRow(r), c) case final staged?) {
+        return staged.text;
+      }
+      final value = _valueAt(r, c);
+      return value == null ? null : formatValueFull(value);
+    }
+
+    final sheet = RowDetail(
+      columns: [for (final c in result.columns) (c.name, c.dataType)],
+      rowCount: _rowCount,
+      initialRow: row,
+      valueAt: valueAt,
+      onCopy: _copy,
+      onRowChanged: (r) => setState(() => _select((r, _selected?.$2 ?? 0))),
+    );
+    if (MediaQuery.sizeOf(context).width < 600) {
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        useSafeArea: true,
+        builder: (_) => FractionallySizedBox(heightFactor: 0.85, child: sheet),
+      );
+    } else {
+      showDialog<void>(
+        context: context,
+        builder: (_) =>
+            Dialog(child: SizedBox(width: 560, height: 560, child: sheet)),
+      );
     }
   }
 
@@ -1148,28 +1188,34 @@ class _ResultGridState extends State<ResultGrid> {
               final change =
                   editor?.rowChange(_dataRow(row - 1)) ?? RowChange.none;
               final marker = _changeColor(change, scheme);
+              // Tapping the row number shows the whole row as a list,
+              // easier to read than a wide grid on a phone.
               return TableViewCell(
-                child: Container(
-                  alignment: Alignment.centerRight,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHigh,
-                    border: marker == null
-                        ? null
-                        : Border(left: BorderSide(color: marker, width: 3)),
-                  ),
-                  child: Text(
-                    switch (change) {
-                      RowChange.inserted => '+',
-                      RowChange.deleted => '−',
-                      _ => '$row',
-                    },
-                    style: monoStyle.copyWith(
-                      fontSize: 11,
-                      fontWeight: change == RowChange.none
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _showRow(row - 1),
+                  child: Container(
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHigh,
+                      border: marker == null
                           ? null
-                          : FontWeight.w700,
-                      color: marker ?? scheme.onSurfaceVariant,
+                          : Border(left: BorderSide(color: marker, width: 3)),
+                    ),
+                    child: Text(
+                      switch (change) {
+                        RowChange.inserted => '+',
+                        RowChange.deleted => '−',
+                        _ => '$row',
+                      },
+                      style: monoStyle.copyWith(
+                        fontSize: 11,
+                        fontWeight: change == RowChange.none
+                            ? null
+                            : FontWeight.w700,
+                        color: marker ?? scheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ),

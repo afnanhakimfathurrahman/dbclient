@@ -137,6 +137,10 @@ final _functionKeys = {
 
 /// Actions whose shortcut the user can change.
 enum AppShortcut {
+  commandPalette(
+    'Command palette',
+    KeyBinding(LogicalKeyboardKey.keyK, primary: true),
+  ),
   newQuery('New SQL query', KeyBinding(LogicalKeyboardKey.keyN, primary: true)),
   openFile('Open file', KeyBinding(LogicalKeyboardKey.keyO, primary: true)),
   save('Save', KeyBinding(LogicalKeyboardKey.keyS, primary: true)),

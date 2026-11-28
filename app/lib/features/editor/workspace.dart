@@ -27,8 +27,10 @@ import '../keyvalue/redis_view.dart';
 import '../sessions/sessions_view.dart';
 import '../results/results_view.dart';
 import 'format_code.dart';
+import 'key_bar.dart';
 import 'find_panel.dart';
 import 'object_link.dart';
+import 'production_guard.dart';
 import 'script_files.dart';
 import 'tab_strip.dart';
 import 'welcome_view.dart';
@@ -123,6 +125,9 @@ class _EditorViewState extends ConsumerState<EditorView> {
 
   double _editorFraction = 0.45;
 
+  /// Focus is in the editor; shows the key bar on phones.
+  bool _editorFocused = false;
+
   EditorTab get tab => widget.tab;
 
   Future<void> _run({required bool script}) async {
@@ -142,6 +147,7 @@ class _EditorViewState extends ConsumerState<EditorView> {
       _snack('Nothing to run.');
       return;
     }
+    if (!await confirmSqlRun(context, config, statements) || !mounted) return;
     final driver = await connectSqlWithPrompt(context, ref, config);
     if (driver == null) return;
     final sessions = ref.read(sessionsProvider.notifier);
@@ -277,41 +283,63 @@ class _EditorViewState extends ConsumerState<EditorView> {
                     60.0,
                     (available - 60).clamp(60.0, double.infinity),
                   );
+                  final toolbar = SizedBox(
+                    height: toolbarHeight,
+                    child: _Toolbar(
+                      tab: tab,
+                      runTooltip: 'Run statement ($runKey)',
+                      scriptTooltip: 'Run script ($scriptKey)',
+                      runKeyText: runKey,
+                      onRun: () => _run(script: false),
+                      onRunScript: () => _run(script: true),
+                      onHistory: _showHistory,
+                      onAskAi: _askAi,
+                      onFormat: _format,
+                    ),
+                  );
+                  final editor = Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onFocusChange: (f) => setState(() => _editorFocused = f),
+                    child: SqlEditor(
+                      controller: tab.controller,
+                      completion: _completion,
+                      objectAt: (line, offset) {
+                        final parts = namePartsAt(line, offset);
+                        if (parts == null) return null;
+                        return resolveObject(
+                          ProviderSqlCatalog(ref, tab.connectionId),
+                          parts,
+                        );
+                      },
+                      onOpenObject: (object) => ref
+                          .read(workspaceTabsProvider.notifier)
+                          .openInspector(tab.connectionId, object),
+                    ),
+                  );
+                  // Typing on a phone: the editor gets the room above the
+                  // keyboard, with the key bar; results return after.
+                  if (keyBarSupported &&
+                      _editorFocused &&
+                      MediaQuery.viewInsetsOf(context).bottom > 0) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        toolbar,
+                        Expanded(child: editor),
+                        EditorKeyBar(
+                          controller: tab.controller,
+                          tokens: sqlKeyBarTokens,
+                          onRun: tab.running ? null : () => _run(script: false),
+                        ),
+                      ],
+                    );
+                  }
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(
-                        height: toolbarHeight,
-                        child: _Toolbar(
-                          tab: tab,
-                          runTooltip: 'Run statement ($runKey)',
-                          scriptTooltip: 'Run script ($scriptKey)',
-                          runKeyText: runKey,
-                          onRun: () => _run(script: false),
-                          onRunScript: () => _run(script: true),
-                          onHistory: _showHistory,
-                          onAskAi: _askAi,
-                          onFormat: _format,
-                        ),
-                      ),
-                      SizedBox(
-                        height: editorHeight,
-                        child: SqlEditor(
-                          controller: tab.controller,
-                          completion: _completion,
-                          objectAt: (line, offset) {
-                            final parts = namePartsAt(line, offset);
-                            if (parts == null) return null;
-                            return resolveObject(
-                              ProviderSqlCatalog(ref, tab.connectionId),
-                              parts,
-                            );
-                          },
-                          onOpenObject: (object) => ref
-                              .read(workspaceTabsProvider.notifier)
-                              .openInspector(tab.connectionId, object),
-                        ),
-                      ),
+                      toolbar,
+                      SizedBox(height: editorHeight, child: editor),
                       HorizontalSplitter(
                         onDragUpdate: (dy) => setState(() {
                           _editorFraction = ((editorHeight + dy) / available)
@@ -420,7 +448,19 @@ class _Toolbar extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
-        border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+        border: Border(
+          // Production connections get a strip in their tag color.
+          top: switch (connections
+              .where((c) => c.id == tab.connectionId)
+              .firstOrNull) {
+            final c? when isProduction(c) => BorderSide(
+              color: Color(c.color),
+              width: 2,
+            ),
+            _ => BorderSide.none,
+          },
+          bottom: BorderSide(color: scheme.outlineVariant),
+        ),
       ),
       child: Row(
         children: [
@@ -528,6 +568,11 @@ class _Toolbar extends ConsumerWidget {
               ),
             ),
           const Spacer(),
+          ConnectionGuardBadge(
+            config: connections
+                .where((c) => c.id == tab.connectionId)
+                .firstOrNull,
+          ),
 
           // Target Connection Dropdown Pill
           Container(
