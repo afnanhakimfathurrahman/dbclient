@@ -211,6 +211,20 @@ class SavedQueryRepository {
   Future<void> delete(int id) =>
       (_db.delete(_db.savedQueries)..where((q) => q.id.equals(id))).go();
 
+  Future<SavedQuery?> get(int id) async {
+    final r = await (_db.select(
+      _db.savedQueries,
+    )..where((q) => q.id.equals(id))).getSingleOrNull();
+    if (r == null) return null;
+    return SavedQuery(
+      id: r.id,
+      connectionId: r.connectionId,
+      name: r.name,
+      body: r.body,
+      updatedAt: r.updatedAt,
+    );
+  }
+
   Stream<List<SavedQuery>> watch(String connectionId, {String filter = ''}) {
     final query = _db.select(_db.savedQueries)
       ..where((q) => q.connectionId.equals(connectionId))

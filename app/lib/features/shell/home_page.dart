@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
+import '../../state/key_bindings.dart';
 import '../../state/providers.dart';
 import '../../state/workspace_tabs.dart';
 import '../ai/ai_settings_dialog.dart';
 import '../connections/connection_dialog.dart';
+import '../editor/script_files.dart';
 import '../editor/workspace.dart';
 import '../navigator/navigator_pane.dart';
-import 'terms_dialog.dart';
+import 'app_menu.dart';
 
 /// App shell: unified top bar, resizable navigator pane, and workspace.
 /// Adapts gracefully to desktop, tablet, and mobile form factors.
@@ -32,14 +33,14 @@ class _HomePageState extends ConsumerState<HomePage> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    // Ctrl/Cmd+N anywhere in the window, including inside the SQL editor.
+    // New query anywhere in the window, including inside the SQL editor.
+    // Open file here only applies outside editors, which open into a tab
+    // like their own.
     return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyN, control: true):
-            _handleNewQuery,
-        const SingleActivator(LogicalKeyboardKey.keyN, meta: true):
-            _handleNewQuery,
-      },
+      bindings: ref.watch(keyBindingsProvider).callbacks({
+        AppShortcut.newQuery: _handleNewQuery,
+        AppShortcut.openFile: () => openSqlFile(context, ref),
+      }),
       child: Focus(autofocus: true, child: _buildLayout(theme, scheme)),
     );
   }
@@ -74,17 +75,8 @@ class _HomePageState extends ConsumerState<HomePage> {
                   icon: const Icon(Icons.add_circle_outline_rounded),
                   onPressed: _handleNewQuery,
                 ),
-                IconButton(
-                  tooltip: 'AI assistant',
-                  icon: const Icon(Icons.auto_awesome_outlined),
-                  onPressed: () => showAiSettingsDialog(context),
-                ),
-                IconButton(
-                  tooltip: 'Terms & privacy',
-                  icon: const Icon(Icons.info_outline_rounded),
-                  onPressed: () => showTermsDialog(context),
-                ),
                 const _ThemePicker(),
+                const AppOverflowMenu(),
                 const SizedBox(width: 4),
               ],
             ),
@@ -193,25 +185,30 @@ class _DesktopTopBar extends ConsumerWidget {
               color: scheme.onSurface,
             ),
           ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: scheme.outlineVariant),
-            ),
-            child: Text(
-              'v0.1.0',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w500,
-                color: scheme.onSurfaceVariant,
+          if (ref.watch(appVersionProvider).value case final v?
+              when v.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: scheme.outlineVariant),
+              ),
+              child: Text(
+                'v$v',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w500,
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             ),
-          ),
+          ],
+          const SizedBox(width: 8),
+          const AppMenuBar(),
 
-          const SizedBox(width: 16),
+          const SizedBox(width: 8),
           SizedBox(
             height: 18,
             child: VerticalDivider(color: scheme.outlineVariant),
@@ -297,11 +294,6 @@ class _DesktopTopBar extends ConsumerWidget {
             tooltip: 'AI assistant',
             icon: const Icon(Icons.auto_awesome_outlined, size: 18),
             onPressed: () => showAiSettingsDialog(context),
-          ),
-          IconButton(
-            tooltip: 'Terms & privacy',
-            icon: const Icon(Icons.info_outline_rounded, size: 18),
-            onPressed: () => showTermsDialog(context),
           ),
           const _ThemePicker(iconSize: 18),
         ],

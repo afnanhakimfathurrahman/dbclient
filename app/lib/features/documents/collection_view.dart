@@ -7,6 +7,7 @@ import '../../drivers/document.dart';
 import '../../drivers/driver.dart';
 import '../../drivers/mongodb/document_diff.dart';
 import '../../drivers/mongodb/mongo_json.dart';
+import '../../state/key_bindings.dart';
 import '../../state/providers.dart';
 import '../../state/workspace_tabs.dart';
 import '../common/running_indicator.dart';
@@ -271,12 +272,9 @@ class _CollectionViewState extends ConsumerState<CollectionView> {
   Widget _queryBar() {
     final find = tab.mode == DocumentQueryMode.find;
     return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.enter, control: true): () =>
-            _run(reset: true),
-        const SingleActivator(LogicalKeyboardKey.enter, meta: true): () =>
-            _run(reset: true),
-      },
+      bindings: ref.watch(keyBindingsProvider).callbacks({
+        AppShortcut.runStatement: () => _run(reset: true),
+      }),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         child: Column(

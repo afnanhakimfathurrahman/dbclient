@@ -4,10 +4,12 @@
 
 .DESCRIPTION
   Produces, from the current app\ source:
-    binary\db-client-windows-x64-setup.exe   Windows installer (Inno Setup)
-    binary\db-client-windows-x64.zip         Windows portable zip
-    binary\db-client-linux-x64.tar.gz        Linux bundle (built in Podman)
-    binary\db-client-android.apk             Android app (all CPU types)
+    binary\v<version>-db-client-windows-x64-setup.exe   Windows installer (Inno Setup)
+    binary\v<version>-db-client-windows-x64.zip         Windows portable zip
+    binary\v<version>-db-client-linux-x64.tar.gz        Linux bundle (built in Podman)
+    binary\v<version>-db-client-android.apk             Android app (all CPU types)
+
+  <version> is -Version, or the version in app\pubspec.yaml.
 
   macOS and iOS can only be built on a Mac (or by the GitHub release
   workflow, for macOS).
@@ -67,6 +69,7 @@ if (-not $Version) {
   $line = Select-String -Path (Join-Path $app 'pubspec.yaml') -Pattern '^version:\s*([0-9.]+)'
   $Version = $line.Matches[0].Groups[1].Value
 }
+$prefix = "v$Version"
 Write-Host "DB Client $Version -> $out"
 
 New-Item -ItemType Directory -Force $out | Out-Null
@@ -97,14 +100,14 @@ try {
     foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
       Copy-Item (Join-Path $env:WINDIR "System32\$dll") $folder
     }
-    $zip = Join-Path $out 'db-client-windows-x64.zip'
+    $zip = Join-Path $out "$prefix-db-client-windows-x64.zip"
     Remove-Item $zip -ErrorAction SilentlyContinue
     Compress-Archive -Path $folder -DestinationPath $zip
     Remove-Item -Recurse -Force $stage
 
     Step 'Build Windows installer'
     Run $iscc @('/Q', "/DAppVersion=$Version", 'windows\installer\db-client.iss')
-    Copy-Item -Force 'build\installer\db-client-windows-x64-setup.exe' $out
+    Copy-Item -Force 'build\installer\db-client-windows-x64-setup.exe' (Join-Path $out "$prefix-db-client-windows-x64-setup.exe")
   }
 
   if (-not $SkipAndroid) {
@@ -113,7 +116,7 @@ try {
       Write-Warning 'android\key.properties not found: the APK is signed with the debug key.'
     }
     Run $flutter @('build', 'apk', '--release')
-    Copy-Item -Force 'build\app\outputs\flutter-apk\app-release.apk' (Join-Path $out 'db-client-android.apk')
+    Copy-Item -Force 'build\app\outputs\flutter-apk\app-release.apk' (Join-Path $out "$prefix-db-client-android.apk")
   }
 
   if (-not $SkipLinux) {
@@ -144,6 +147,7 @@ try {
       '-v', 'db-client-pub-cache:/root/.pub-cache',
       $image, 'bash', '/usr/local/bin/build-db-client')
     Remove-Item -Recurse -Force $tmp
+    Move-Item -Force (Join-Path $out 'db-client-linux-x64.tar.gz') (Join-Path $out "$prefix-db-client-linux-x64.tar.gz")
   }
 }
 finally {
@@ -152,5 +156,5 @@ finally {
 
 Step 'Done'
 Get-ChildItem $out -File | ForEach-Object {
-  '{0,-36} {1,6:N1} MB' -f $_.Name, ($_.Length / 1MB)
+  '{0,-48} {1,6:N1} MB' -f $_.Name, ($_.Length / 1MB)
 }

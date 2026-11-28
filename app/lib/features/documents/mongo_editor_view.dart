@@ -8,6 +8,7 @@ import '../../drivers/document.dart';
 import '../../drivers/driver.dart';
 import '../../drivers/mongodb/mongo_formatter.dart';
 import '../../drivers/mongodb/mongo_json.dart';
+import '../../state/key_bindings.dart';
 import '../../state/providers.dart';
 import '../../state/workspace_tabs.dart';
 import '../ai/ask_ai_dialog.dart';
@@ -169,9 +170,9 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
 
   @override
   Widget build(BuildContext context) {
-    final isMac = Theme.of(context).platform == TargetPlatform.macOS;
-    final runKey = isMac ? '⌘↵' : 'Ctrl+Enter';
-    final scriptKey = isMac ? '⌘⇧↵' : 'Ctrl+Shift+Enter';
+    final keys = ref.watch(keyBindingsProvider);
+    final runKey = keys.label(AppShortcut.runStatement);
+    final scriptKey = keys.label(AppShortcut.runScript);
     return Actions(
       actions: {
         _RunIntent: CallbackAction<_RunIntent>(
@@ -182,18 +183,13 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
         ),
       },
       child: Shortcuts(
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.enter, control: true): _RunIntent(
-            script: false,
-          ),
-          SingleActivator(LogicalKeyboardKey.enter, meta: true): _RunIntent(
-            script: false,
-          ),
-          SingleActivator(LogicalKeyboardKey.enter, control: true, shift: true):
-              _RunIntent(script: true),
-          SingleActivator(LogicalKeyboardKey.enter, meta: true, shift: true):
-              _RunIntent(script: true),
-          SingleActivator(LogicalKeyboardKey.escape): _CancelIntent(),
+        shortcuts: {
+          const SingleActivator(LogicalKeyboardKey.escape):
+              const _CancelIntent(),
+          ...keys.intents(const {
+            AppShortcut.runStatement: _RunIntent(script: false),
+            AppShortcut.runScript: _RunIntent(script: true),
+          }),
         },
         child: ScriptShortcuts(
           tab: tab,

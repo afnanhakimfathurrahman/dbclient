@@ -12,6 +12,7 @@ import '../../drivers/driver.dart';
 import '../../drivers/registry.dart';
 import '../../state/cancel_scope.dart';
 import '../../state/providers.dart';
+import '../../state/recents.dart';
 import '../../state/workspace_tabs.dart';
 
 /// Create or edit a connection. Returns the saved config, or null if
@@ -1144,7 +1145,10 @@ Future<DatabaseDriver?> connectWithPrompt(
 ) async {
   final sessions = ref.read(sessionsProvider.notifier);
   final existing = sessions.driverFor(config.id);
-  if (existing != null) return existing;
+  if (existing != null) {
+    ref.read(recentsProvider.notifier).touchConnection(config.id);
+    return existing;
+  }
 
   String? password;
   if (config.savePassword) {
@@ -1173,7 +1177,9 @@ Future<DatabaseDriver?> connectWithPrompt(
     );
   });
   try {
-    return await sessions.connect(config, password);
+    final driver = await sessions.connect(config, password);
+    ref.read(recentsProvider.notifier).touchConnection(config.id);
+    return driver;
   } on DriverException catch (e) {
     // Cancelled by the user: nothing to report.
     if (e.code != CancelScope.cancelledCode && context.mounted) {
@@ -1206,7 +1212,11 @@ Future<SqlDriver?> connectSqlWithPrompt(
 /// Opens a SQL editor on the most relevant connection: the active tab's, else
 /// one that is already connected, else the first saved one. With no saved
 /// connections, asks the user to create one first.
-Future<void> openNewSqlEditor(BuildContext context, WidgetRef ref) async {
+Future<EditorTab?> openNewSqlEditor(
+  BuildContext context,
+  WidgetRef ref, {
+  String initialText = '',
+}) async {
   // Only SQL engines have an editor; MongoDB and Redis are browsed from
   // the sidebar.
   final all = ref.read(connectionsProvider).value ?? const [];
@@ -1225,11 +1235,11 @@ Future<void> openNewSqlEditor(BuildContext context, WidgetRef ref) async {
           ),
         ),
       );
-      return;
+      return null;
     }
     config = await showConnectionDialog(context);
     if (config != null && config.engine.family != EngineFamily.relational) {
-      return;
+      return null;
     }
   } else {
     final preferred = [
@@ -1241,11 +1251,12 @@ Future<void> openNewSqlEditor(BuildContext context, WidgetRef ref) async {
       connections.first,
     ].first;
   }
-  if (config == null || !context.mounted) return;
+  if (config == null || !context.mounted) return null;
   final driver = await connectWithPrompt(context, ref, config);
-  if (driver != null) {
-    ref.read(workspaceTabsProvider.notifier).open(config.id);
-  }
+  if (driver == null) return null;
+  return ref
+      .read(workspaceTabsProvider.notifier)
+      .open(config.id, initialText: initialText);
 }
 
 Future<String?> _promptPassword(BuildContext context, ConnectionConfig config) {

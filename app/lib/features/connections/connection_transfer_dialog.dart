@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart' as share;
 
+import '../../app/theme.dart';
 import '../../data/connection_transfer.dart';
 import '../../drivers/driver.dart';
 import '../../state/providers.dart';
@@ -165,6 +166,17 @@ class _ImportDialogState extends State<_ImportDialog> {
   // Connections already saved start unchecked.
   late final _selected = [for (final d in _duplicate) !d];
 
+  // The tag (color) each connection is imported with.
+  late final _colors = [
+    for (final c in widget.result.connections) c.config.color,
+  ];
+
+  void _tagSelected(int color) => setState(() {
+    for (var i = 0; i < _colors.length; i++) {
+      if (_selected[i]) _colors[i] = color;
+    }
+  });
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -178,6 +190,33 @@ class _ImportDialogState extends State<_ImportDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '$count of ${items.length} selected',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                _TagMenu(
+                  enabled: count > 0,
+                  onSelected: _tagSelected,
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.sell_outlined, size: 14),
+                      SizedBox(width: 4),
+                      Text('Tag selected', style: TextStyle(fontSize: 12)),
+                      Icon(Icons.arrow_drop_down, size: 18),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
             Flexible(
               child: ListView.builder(
                 shrinkWrap: true,
@@ -190,7 +229,10 @@ class _ImportDialogState extends State<_ImportDialog> {
                     controlAffinity: ListTileControlAffinity.leading,
                     value: _selected[i],
                     onChanged: (v) => setState(() => _selected[i] = v!),
-                    secondary: Icon(Icons.circle, size: 10, color: Color(c.color)),
+                    secondary: _TagMenu(
+                      onSelected: (color) => setState(() => _colors[i] = color),
+                      child: _TagChip(_colors[i]),
+                    ),
                     title: Text(c.name, overflow: TextOverflow.ellipsis),
                     subtitle: Text(
                       [
@@ -245,9 +287,65 @@ class _ImportDialogState extends State<_ImportDialog> {
               ? null
               : () => Navigator.of(context).pop([
                   for (var i = 0; i < items.length; i++)
-                    if (_selected[i]) items[i],
+                    if (_selected[i])
+                      ImportedConnection(
+                        items[i].config.copyWith(color: _colors[i]),
+                        password: items[i].password,
+                      ),
                 ]),
           child: Text('Import $count'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Opens a menu of the environment tags; [onSelected] gets the tag's color.
+class _TagMenu extends StatelessWidget {
+  const _TagMenu({
+    required this.onSelected,
+    required this.child,
+    this.enabled = true,
+  });
+
+  final ValueChanged<int> onSelected;
+  final Widget child;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<int>(
+      enabled: enabled,
+      tooltip: 'Tag',
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        for (final color in connectionColors)
+          PopupMenuItem(value: color, height: 36, child: _TagChip(color)),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _TagChip extends StatelessWidget {
+  const _TagChip(this.color);
+
+  final int color;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Color(color);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.circle, size: 10, color: c),
+        const SizedBox(width: 6),
+        Text(
+          connectionColorLabels[color] ?? 'Custom',
+          style: TextStyle(fontSize: 12, color: c, fontWeight: FontWeight.w600),
         ),
       ],
     );
@@ -308,19 +406,16 @@ class _ExportDialogState extends State<_ExportDialog> {
               onSelectionChanged: (s) => setState(() => _format = s.first),
             ),
             const SizedBox(height: 6),
-            Text(
-              switch (_format) {
-                ConnectionExportFormat.native =>
-                  'For importing into DB Client on another device.',
-                ConnectionExportFormat.dbeaver =>
-                  'Copy into DBeaver\'s workspace as '
-                      '.dbeaver/data-sources.json. Passwords are not included.',
-                ConnectionExportFormat.compass =>
-                  'Import in Compass with "Import connections". '
-                      'MongoDB connections only.',
-              },
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-            ),
+            Text(switch (_format) {
+              ConnectionExportFormat.native =>
+                'For importing into DB Client on another device.',
+              ConnectionExportFormat.dbeaver =>
+                'Copy into DBeaver\'s workspace as '
+                    '.dbeaver/data-sources.json. Passwords are not included.',
+              ConnectionExportFormat.compass =>
+                'Import in Compass with "Import connections". '
+                    'MongoDB connections only.',
+            }, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
             if (skipped > 0)
               Text(
                 '$skipped connection${skipped == 1 ? '' : 's'} not supported '

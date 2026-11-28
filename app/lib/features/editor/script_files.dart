@@ -6,15 +6,17 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart' as share;
 
 import '../../app/theme.dart';
 import '../../data/repositories.dart';
+import '../../state/key_bindings.dart';
 import '../../state/providers.dart';
+import '../../state/recents.dart';
 import '../../state/workspace_tabs.dart';
+import '../connections/connection_dialog.dart';
 
 class _SaveIntent extends Intent {
   const _SaveIntent();
@@ -24,8 +26,8 @@ class _OpenIntent extends Intent {
   const _OpenIntent();
 }
 
-/// Ctrl/Cmd+S saves [tab], Ctrl/Cmd+O opens a file, while focus is in
-/// [child].
+/// The Save shortcut saves [tab] and Open file opens a file, while focus is
+/// in [child].
 class ScriptShortcuts extends ConsumerWidget {
   const ScriptShortcuts({super.key, required this.tab, required this.child});
 
@@ -44,14 +46,10 @@ class ScriptShortcuts extends ConsumerWidget {
         ),
       },
       child: Shortcuts(
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.keyS, control: true):
-              _SaveIntent(),
-          SingleActivator(LogicalKeyboardKey.keyS, meta: true): _SaveIntent(),
-          SingleActivator(LogicalKeyboardKey.keyO, control: true):
-              _OpenIntent(),
-          SingleActivator(LogicalKeyboardKey.keyO, meta: true): _OpenIntent(),
-        },
+        shortcuts: ref.watch(keyBindingsProvider).intents(const {
+          AppShortcut.save: _SaveIntent(),
+          AppShortcut.openFile: _OpenIntent(),
+        }),
         child: child,
       ),
     );
@@ -66,16 +64,16 @@ class ScriptMenu extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isMac = Theme.of(context).platform == TargetPlatform.macOS;
-    final mod = isMac ? '⌘' : 'Ctrl+';
+    final keys = ref.watch(keyBindingsProvider);
+    final saveKey = keys.label(AppShortcut.save);
     final mobile = Platform.isAndroid || Platform.isIOS;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
           tooltip: tab.filePath != null
-              ? 'Save to ${p.basename(tab.filePath!)} (${mod}S)'
-              : 'Save query (${mod}S)',
+              ? 'Save to ${p.basename(tab.filePath!)} ($saveKey)'
+              : 'Save query ($saveKey)',
           icon: Icon(
             tab.modified || !tab.isSaved
                 ? Icons.save_outlined
@@ -103,7 +101,7 @@ class ScriptMenu extends ConsumerWidget {
               ),
             ),
             PopupMenuItem(
-              value: () => saveScriptToFile(context, tab),
+              value: () => saveScriptToFile(context, ref, tab),
               child: ListTile(
                 dense: true,
                 leading: const Icon(Icons.file_download_outlined, size: 18),
@@ -116,7 +114,9 @@ class ScriptMenu extends ConsumerWidget {
                 dense: true,
                 leading: const Icon(Icons.file_open_outlined, size: 18),
                 title: const Text('Open file…'),
-                trailing: mobile ? null : Text('${mod}O'),
+                trailing: mobile
+                    ? null
+                    : Text(keys.label(AppShortcut.openFile)),
               ),
             ),
           ],
@@ -143,6 +143,7 @@ Future<void> saveScript(
     try {
       await File(path).writeAsString(tab.controller.text);
       tab.markSaved(name: tab.name, path: path);
+      _remember(ref, tab);
     } on FileSystemException catch (e) {
       if (context.mounted) _snack(context, 'Could not save: ${e.message}');
     }
@@ -159,6 +160,7 @@ Future<void> saveScript(
         body: tab.controller.text,
       );
   tab.markSaved(name: tab.name, queryId: saved);
+  _remember(ref, tab);
 }
 
 /// Asks for a name and saves [tab] as a new query of its connection.
@@ -181,11 +183,16 @@ Future<void> saveScriptAs(
         body: tab.controller.text,
       );
   tab.markSaved(name: name, queryId: id);
+  _remember(ref, tab);
   if (context.mounted) _snack(context, 'Saved "$name"');
 }
 
 /// Writes [tab] to a file the user picks; on phones, shares it instead.
-Future<void> saveScriptToFile(BuildContext context, SavableScript tab) async {
+Future<void> saveScriptToFile(
+  BuildContext context,
+  WidgetRef ref,
+  SavableScript tab,
+) async {
   final ext = tab.fileExtension;
   final base = tab.filePath != null
       ? p.basename(tab.filePath!)
@@ -226,6 +233,7 @@ Future<void> saveScriptToFile(BuildContext context, SavableScript tab) async {
     return;
   }
   tab.markSaved(name: p.basename(path), path: path);
+  _remember(ref, tab);
   if (context.mounted) _snack(context, 'Saved to $path');
 }
 
@@ -258,6 +266,35 @@ Future<void> openScriptFile(
     name: file.name,
     path: mobile || file.path.isEmpty ? null : file.path,
   );
+  _remember(ref, tab);
+}
+
+/// Opens a `.sql` file the user picks in a new SQL editor, on the
+/// connection [openNewSqlEditor] picks.
+Future<void> openSqlFile(BuildContext context, WidgetRef ref) async {
+  final file = await openFile(
+    acceptedTypeGroups: const [
+      XTypeGroup(label: 'SQL', extensions: ['sql']),
+      XTypeGroup(label: 'All files'),
+    ],
+  );
+  if (file == null) return;
+  final String text;
+  try {
+    text = await file.readAsString();
+  } on Exception catch (e) {
+    if (context.mounted) _snack(context, 'Could not open ${file.name}: $e');
+    return;
+  }
+  if (!context.mounted) return;
+  final tab = await openNewSqlEditor(context, ref, initialText: text);
+  if (tab == null) return;
+  final mobile = Platform.isAndroid || Platform.isIOS;
+  tab.markSaved(
+    name: file.name,
+    path: mobile || file.path.isEmpty ? null : file.path,
+  );
+  _remember(ref, tab);
 }
 
 /// Lets the user pick one of the connection's saved queries and opens it,
@@ -279,12 +316,72 @@ Future<void> openSavedQuery(
       return;
     }
   }
-  _openLike(
-    ref,
-    like,
-    query.body,
-  ).markSaved(name: query.name, queryId: query.id);
+  final tab = _openLike(ref, like, query.body)
+    ..markSaved(name: query.name, queryId: query.id);
+  _remember(ref, tab);
 }
+
+/// Reopens a file or saved query from the home page's recent list, on the
+/// connection it was used with, or switches to the tab already showing it.
+/// Forgets it if the file, query or connection is gone.
+Future<void> openRecentScript(
+  BuildContext context,
+  WidgetRef ref,
+  RecentScript recent,
+) async {
+  final recents = ref.read(recentsProvider.notifier);
+  for (final t in ref.read(workspaceTabsProvider).tabs) {
+    if (t is SavableScript &&
+        (recent.isFile
+            ? t.filePath == recent.path
+            : t.savedQueryId == recent.queryId)) {
+      ref.read(workspaceTabsProvider.notifier).activate(t.id);
+      return;
+    }
+  }
+  final String text;
+  if (recent.path case final path?) {
+    try {
+      text = await File(path).readAsString();
+    } on FileSystemException {
+      recents.removeScript(recent);
+      if (context.mounted) _snack(context, '${recent.name} no longer exists');
+      return;
+    }
+  } else {
+    final query = await ref
+        .read(savedQueryRepositoryProvider)
+        .get(recent.queryId!);
+    if (query == null) {
+      recents.removeScript(recent);
+      if (context.mounted) _snack(context, '"${recent.name}" was deleted');
+      return;
+    }
+    text = query.body;
+  }
+  if (!context.mounted) return;
+  final config = (ref.read(connectionsProvider).value ?? const [])
+      .where((c) => c.id == recent.connectionId)
+      .firstOrNull;
+  final SavableScript? tab;
+  if (config == null) {
+    // The connection was deleted; a file can still open on another one.
+    tab = await openNewSqlEditor(context, ref, initialText: text);
+  } else if (await connectWithPrompt(context, ref, config) == null) {
+    return;
+  } else {
+    final tabs = ref.read(workspaceTabsProvider.notifier);
+    tab = recent.database != null
+        ? tabs.openMongoEditor(config.id, recent.database!, initialText: text)
+        : tabs.open(config.id, initialText: text);
+  }
+  if (tab == null) return;
+  tab.markSaved(name: recent.name, path: recent.path, queryId: recent.queryId);
+  _remember(ref, tab);
+}
+
+void _remember(WidgetRef ref, SavableScript tab) =>
+    ref.read(recentsProvider.notifier).touchScript(tab);
 
 SavableScript _openLike(WidgetRef ref, SavableScript like, String text) {
   final tabs = ref.read(workspaceTabsProvider.notifier);

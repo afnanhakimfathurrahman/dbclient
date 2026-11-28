@@ -56,6 +56,7 @@ dependencies:
   mssql: ^0.2.0
   oracledb: ^1.6.0
   pointycastle: ^4.0.0
+  package_info_plus: ^10.2.2
 
 dev_dependencies:
   flutter_test:

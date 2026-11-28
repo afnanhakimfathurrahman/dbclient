@@ -1,9 +1,11 @@
-/// The query editors' Format action (Shift+Alt+F).
+/// The query editors' Format action (Shift+Alt+F by default).
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:re_editor/re_editor.dart';
+
+import '../../state/key_bindings.dart';
 
 class _FormatIntent extends Intent {
   const _FormatIntent();
@@ -28,8 +30,8 @@ void formatCode(
   controller.replaceSelection(formatted);
 }
 
-/// Shift+Alt+F runs [onFormat] while focus is in [child].
-class FormatShortcut extends StatelessWidget {
+/// The Format shortcut runs [onFormat] while focus is in [child].
+class FormatShortcut extends ConsumerWidget {
   const FormatShortcut({
     super.key,
     required this.onFormat,
@@ -40,7 +42,7 @@ class FormatShortcut extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Actions(
       actions: {
         _FormatIntent: CallbackAction<_FormatIntent>(
@@ -48,10 +50,9 @@ class FormatShortcut extends StatelessWidget {
         ),
       },
       child: Shortcuts(
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.keyF, shift: true, alt: true):
-              _FormatIntent(),
-        },
+        shortcuts: ref.watch(keyBindingsProvider).intents(const {
+          AppShortcut.format: _FormatIntent(),
+        }),
         child: child,
       ),
     );
@@ -59,16 +60,16 @@ class FormatShortcut extends StatelessWidget {
 }
 
 /// Toolbar button for the Format action.
-class FormatButton extends StatelessWidget {
+class FormatButton extends ConsumerWidget {
   const FormatButton({super.key, required this.onPressed});
 
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) {
-    final isMac = Theme.of(context).platform == TargetPlatform.macOS;
+  Widget build(BuildContext context, WidgetRef ref) {
     return IconButton(
-      tooltip: 'Format (${isMac ? '⇧⌥F' : 'Shift+Alt+F'})',
+      tooltip:
+          'Format (${ref.watch(keyBindingsProvider).label(AppShortcut.format)})',
       icon: const Icon(Icons.format_align_left_rounded, size: 18),
       onPressed: onPressed,
     );

@@ -14,6 +14,7 @@ import '../../drivers/driver.dart';
 import '../../drivers/sql_dialect.dart';
 import '../../drivers/sql_formatter.dart';
 import '../../drivers/sql_splitter.dart';
+import '../../state/key_bindings.dart';
 import '../../state/workspace_tabs.dart';
 import '../../state/providers.dart';
 import '../ai/ask_ai_dialog.dart';
@@ -30,6 +31,7 @@ import 'find_panel.dart';
 import 'object_link.dart';
 import 'script_files.dart';
 import 'tab_strip.dart';
+import 'welcome_view.dart';
 import 'sql_autocomplete.dart';
 
 /// Editor tabs plus the active tab's editor and results.
@@ -40,7 +42,7 @@ class Workspace extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(workspaceTabsProvider);
     final active = state.active;
-    if (active == null) return const _EmptyWorkspace();
+    if (active == null) return const WelcomeView();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -68,272 +70,6 @@ class Workspace extends ConsumerWidget {
               tab: active,
             ),
           },
-        ),
-      ],
-    );
-  }
-}
-
-class _EmptyWorkspace extends ConsumerWidget {
-  const _EmptyWorkspace();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 580),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      scheme.primary.withValues(alpha: 0.15),
-                      scheme.secondary.withValues(alpha: 0.1),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: scheme.primary.withValues(alpha: 0.25),
-                  ),
-                ),
-                child: Icon(
-                  Icons.terminal_rounded,
-                  size: 38,
-                  color: scheme.primary,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Welcome to DB Client',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.5,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Direct cross-platform database IDE. Connect directly to real databases without intermediaries.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: _QuickActionCard(
-                      icon: Icons.code_rounded,
-                      iconColor: const Color(0xFF10B981),
-                      title: 'New SQL Query',
-                      subtitle: 'Write and run SQL with live results',
-                      badge: 'Ctrl+N',
-                      onTap: () => openNewSqlEditor(context, ref),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _QuickActionCard(
-                      icon: Icons.add_circle_outline_rounded,
-                      iconColor: scheme.primary,
-                      title: 'Add Connection',
-                      subtitle: 'Connect to PostgreSQL server or local DB',
-                      badge: 'Direct TCP',
-                      onTap: () => showConnectionDialog(context),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: scheme.outlineVariant),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.keyboard_rounded,
-                          size: 15,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'KEYBOARD SHORTCUTS',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.6,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    const Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _ShortcutItem(label: 'Run Statement', keys: 'Ctrl+↵'),
-                        _ShortcutItem(
-                          label: 'Run Script',
-                          keys: 'Ctrl+Shift+↵',
-                        ),
-                        _ShortcutItem(label: 'Copy Cell', keys: 'Ctrl+C'),
-                        _ShortcutItem(label: 'Find', keys: 'Ctrl+F'),
-                        _ShortcutItem(label: 'Replace', keys: 'Ctrl+H'),
-                        _ShortcutItem(label: 'Toggle Comment', keys: 'Ctrl+/'),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickActionCard extends StatelessWidget {
-  const _QuickActionCard({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.badge,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final String badge;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-
-    return Material(
-      color: scheme.surfaceContainer,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: scheme.outlineVariant),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: iconColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(icon, size: 18, color: iconColor),
-                  ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: scheme.outlineVariant),
-                    ),
-                    child: Text(
-                      badge,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ShortcutItem extends StatelessWidget {
-  const _ShortcutItem({required this.label, required this.keys});
-
-  final String label;
-  final String keys;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label,
-          style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-        ),
-        const SizedBox(width: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(4),
-            border: Border.all(color: scheme.outlineVariant),
-          ),
-          child: Text(
-            keys,
-            style: monoBadgeStyle.copyWith(
-              fontSize: 10,
-              color: scheme.onSurface,
-            ),
-          ),
         ),
       ],
     );
@@ -503,9 +239,9 @@ class _EditorViewState extends ConsumerState<EditorView> {
 
   @override
   Widget build(BuildContext context) {
-    final isMac = Theme.of(context).platform == TargetPlatform.macOS;
-    final runKey = isMac ? '⌘↵' : 'Ctrl+Enter';
-    final scriptKey = isMac ? '⌘⇧↵' : 'Ctrl+Shift+Enter';
+    final keys = ref.watch(keyBindingsProvider);
+    final runKey = keys.label(AppShortcut.runStatement);
+    final scriptKey = keys.label(AppShortcut.runScript);
 
     return Actions(
       actions: {
@@ -515,21 +251,15 @@ class _EditorViewState extends ConsumerState<EditorView> {
         _CancelIntent: _CancelAction(() => tab),
       },
       child: Shortcuts(
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.enter, control: true): _RunIntent(
-            script: false,
-          ),
-          SingleActivator(LogicalKeyboardKey.enter, meta: true): _RunIntent(
-            script: false,
-          ),
-          SingleActivator(LogicalKeyboardKey.enter, control: true, shift: true):
-              _RunIntent(script: true),
-          SingleActivator(LogicalKeyboardKey.enter, meta: true, shift: true):
-              _RunIntent(script: true),
-          SingleActivator(LogicalKeyboardKey.keyX, alt: true): _RunIntent(
-            script: true,
-          ),
-          SingleActivator(LogicalKeyboardKey.escape): _CancelIntent(),
+        shortcuts: {
+          const SingleActivator(LogicalKeyboardKey.keyX, alt: true):
+              const _RunIntent(script: true),
+          const SingleActivator(LogicalKeyboardKey.escape):
+              const _CancelIntent(),
+          ...keys.intents(const {
+            AppShortcut.runStatement: _RunIntent(script: false),
+            AppShortcut.runScript: _RunIntent(script: true),
+          }),
         },
         child: ScriptShortcuts(
           tab: tab,
