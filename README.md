@@ -168,3 +168,22 @@ folder of `main`.
 ## License
 
 [MIT](LICENSE)
+
+## Code signing policy
+
+Free code signing on Windows is provided by [SignPath.io](https://about.signpath.io),
+certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [kamaludin68](https://github.com/kamaludin68),
+  [afnanhakimfathurrahman](https://github.com/afnanhakimfathurrahman)
+- Approvers: [afnanhakimfathurrahman](https://github.com/afnanhakimfathurrahman)
+
+Every signed release is built by the GitHub Actions workflow in this repository
+from a tagged commit.
+
+### Privacy policy
+
+This program will not transfer any information to other networked systems
+unless specifically requested by the user or the person installing or
+operating it. Database connections go only to the servers you configure, and
+AI features send data only to the AI provider you choose and enter a key for.

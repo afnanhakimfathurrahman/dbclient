@@ -1,5 +1,5 @@
 # Builds every platform and publishes the release to the public
-# afnanhakimfathurrahman/dbclient-releases repo (this one is private); the
+# afnanhakimfathurrahman/dbclient-releases repo; the
 # website in docs/ links to it.
 #
 #   Release:  bump `version:` in app/pubspec.yaml, commit, then
