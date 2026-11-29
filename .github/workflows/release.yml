@@ -217,5 +217,6 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: DB Client ${{ needs.test.outputs.version }}
           files: dist/*
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          # Not marked prerelease, so releases/latest/download/ always resolves.
+          make_latest: true
           fail_on_unmatched_files: true

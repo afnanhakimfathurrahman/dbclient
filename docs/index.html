@@ -406,7 +406,7 @@ tar -xzf db-client-linux-x64.tar.gz -C ~/.local/share</code></pre></li>
 
   // Point the downloads at the newest release, previews included (GitHub's
   // "latest" skips prereleases), and show its version. Without it the
-  // links fall back to the latest stable release.
+  // links fall back to the latest release.
   fetch('https://api.github.com/repos/afnanhakimfathurrahman/dbclient/releases?per_page=10')
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (list) {
