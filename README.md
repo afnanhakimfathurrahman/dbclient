@@ -164,3 +164,7 @@ and Android locally into `binary/`.
 
 The website is `docs/index.html`, served by GitHub Pages from the `docs/`
 folder of `main`.
+
+## License
+
+[MIT](LICENSE)
