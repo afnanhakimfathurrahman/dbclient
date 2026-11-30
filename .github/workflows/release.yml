@@ -212,10 +212,20 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          sparse-checkout: .github/release-notes
+      # Notes come from .github/release-notes/<tag>.md when it exists.
+      - name: Release notes
+        run: |
+          notes="src/.github/release-notes/${GITHUB_REF_NAME}.md"
+          if [[ -f "$notes" ]]; then cp "$notes" notes.md; else : > notes.md; fi
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: DB Client ${{ needs.test.outputs.version }}
+          body_path: notes.md
           files: dist/*
           # Not marked prerelease, so releases/latest/download/ always resolves.
           make_latest: true

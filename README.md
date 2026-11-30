@@ -6,7 +6,7 @@ native app, with no account, no cloud and no server in between.
 
 **Website and downloads: <https://dbclient.is-my.app>**
 
-> Preview release. The builds are not yet signed, so Windows and macOS warn
+> The builds are not yet signed, so Windows and macOS warn
 > you the first time you open the app (see [Install](#install)).
 
 ## Features
