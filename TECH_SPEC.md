@@ -248,3 +248,36 @@ app/
 - Grid package: `two_dimensional_scrollables` (more control, more work) vs `trina_grid` (more built-in features).
 - MongoDB: start with `mongo_dart`, or go straight to a Rust driver via `flutter_rust_bridge`.
 - Licensing: open source (which license) or closed.
+
+---
+
+## 13. Planned for 1.1: JavaScript in the MongoDB editor
+
+Today the MongoDB editor runs a mongosh *subset* (`use`, `show`, `db.coll.method(...)`
+chains, literal values). Real mongosh scripts fail: `const`, functions, `printjson`,
+`db.getSiblingDB(...)`, `Date.now()`, `Math.*`, loops. 1.1 makes those scripts run
+unchanged.
+
+- **Engine**: embed QuickJS through FFI on every platform (one engine, same behavior
+  everywhere; about 1 MB per build). `flutter_js` is the candidate; it uses
+  JavaScriptCore on Apple platforms, so check that difference before choosing it.
+- **Shell API** in a bundled JS prelude: `db`, `db.getSiblingDB()`,
+  `db.getCollection()`, collection methods and cursors, `use`, `print`, `printjson`,
+  and the BSON helpers `ObjectId`, `ISODate`, `Long`, `Decimal128`, `UUID`. Values
+  cross to Dart as Extended JSON (`mongo_json.dart` already converts both ways).
+- **Sync-looking calls over an async driver** (the main risk): mongosh scripts call
+  `db.c.find().toArray()` without `await`. Plan: rewrite the script before running it
+  to insert `await` on shell calls (what mongosh's async-rewriter does), using a
+  bundled JS parser. Fallback: run the engine in its own isolate and block it on each
+  driver call.
+- **Commands go through the existing path**: every shell call becomes the same
+  command document `runMongoStatement` builds, so read-only connections, the
+  production guard and query cancel keep working. No file, network or process access
+  from scripts. Cancel interrupts the engine; there's a time limit.
+- **Output**: `print`/`printjson` go to a console pane; each cursor or returned value
+  becomes a result tab in the grid, like several statements do today.
+- **Fallback**: scripts the current parser accepts keep using it (faster, no engine
+  start-up); JS mode runs only when they need it.
+- **Tests**: the campaign-performance script (constants, arrow-function helpers,
+  `getSiblingDB`, `printjson`, `Date.now()`) as the acceptance case, plus unit tests
+  for the prelude and the `await` rewrite.
