@@ -26,8 +26,12 @@ class _HomePageState extends ConsumerState<HomePage> {
   static const _wideBreakpoint = 800.0;
   double _navigatorWidth = 280;
   bool _isDraggingSplitter = false;
+  bool _navigatorHidden = false;
 
   Future<void> _handleNewQuery() => openNewSqlEditor(context, ref);
+
+  void _toggleNavigator() =>
+      setState(() => _navigatorHidden = !_navigatorHidden);
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +45,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       bindings: ref.watch(keyBindingsProvider).callbacks({
         AppShortcut.newQuery: _handleNewQuery,
         AppShortcut.openFile: () => openSqlFile(context, ref),
+        AppShortcut.toggleNavigator: _toggleNavigator,
         AppShortcut.commandPalette: () => showCommandPalette(context, ref),
       }),
       child: Focus(autofocus: true, child: _buildLayout(theme, scheme)),
@@ -106,27 +111,39 @@ class _HomePageState extends ConsumerState<HomePage> {
           body: SafeArea(
             child: Column(
               children: [
-                _DesktopTopBar(onNewQuery: _handleNewQuery),
+                _DesktopTopBar(
+                  onNewQuery: _handleNewQuery,
+                  navigatorHidden: _navigatorHidden,
+                  onToggleNavigator: _toggleNavigator,
+                ),
                 const Divider(height: 1),
                 Expanded(
                   child: Row(
                     children: [
-                      SizedBox(width: width, child: const NavigatorPane()),
-                      _Splitter(
-                        isDragging: _isDraggingSplitter,
-                        onDragStart: () =>
-                            setState(() => _isDraggingSplitter = true),
-                        onDragEnd: () =>
-                            setState(() => _isDraggingSplitter = false),
-                        onDragUpdate: (delta) {
-                          setState(() {
-                            _navigatorWidth = (width + delta).clamp(
-                              220.0,
-                              maxNavigator,
-                            );
-                          });
-                        },
+                      // Offstage keeps the tree's expanded state while hidden.
+                      Offstage(
+                        offstage: _navigatorHidden,
+                        child: SizedBox(
+                          width: width,
+                          child: const NavigatorPane(),
+                        ),
                       ),
+                      if (!_navigatorHidden)
+                        _Splitter(
+                          isDragging: _isDraggingSplitter,
+                          onDragStart: () =>
+                              setState(() => _isDraggingSplitter = true),
+                          onDragEnd: () =>
+                              setState(() => _isDraggingSplitter = false),
+                          onDragUpdate: (delta) {
+                            setState(() {
+                              _navigatorWidth = (width + delta).clamp(
+                                220.0,
+                                maxNavigator,
+                              );
+                            });
+                          },
+                        ),
                       const Expanded(child: Workspace()),
                     ],
                   ),
@@ -141,9 +158,15 @@ class _HomePageState extends ConsumerState<HomePage> {
 }
 
 class _DesktopTopBar extends ConsumerWidget {
-  const _DesktopTopBar({required this.onNewQuery});
+  const _DesktopTopBar({
+    required this.onNewQuery,
+    required this.navigatorHidden,
+    required this.onToggleNavigator,
+  });
 
   final VoidCallback onNewQuery;
+  final bool navigatorHidden;
+  final VoidCallback onToggleNavigator;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -162,6 +185,17 @@ class _DesktopTopBar extends ConsumerWidget {
       decoration: BoxDecoration(color: scheme.surfaceContainerLow),
       child: Row(
         children: [
+          IconButton(
+            tooltip:
+                '${navigatorHidden ? 'Show' : 'Hide'} connections '
+                '(${ref.watch(keyBindingsProvider).label(AppShortcut.toggleNavigator)})',
+            icon: Icon(
+              navigatorHidden ? Icons.menu_rounded : Icons.menu_open_rounded,
+              size: 18,
+            ),
+            onPressed: onToggleNavigator,
+          ),
+          const SizedBox(width: 4),
           // Brand Logo & Title
           Container(
             padding: const EdgeInsets.all(5),

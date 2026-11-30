@@ -692,10 +692,7 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
               ),
             if (session?.status == SessionStatus.connected) ...[
               const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
-              const PopupMenuItem(
-                value: 'reconnect',
-                child: Text('Reconnect'),
-              ),
+              const PopupMenuItem(value: 'reconnect', child: Text('Reconnect')),
               const PopupMenuItem(
                 value: 'disconnect',
                 child: Text('Disconnect'),

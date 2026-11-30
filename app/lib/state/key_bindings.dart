@@ -143,6 +143,10 @@ enum AppShortcut {
   ),
   newQuery('New SQL query', KeyBinding(LogicalKeyboardKey.keyN, primary: true)),
   openFile('Open file', KeyBinding(LogicalKeyboardKey.keyO, primary: true)),
+  toggleNavigator(
+    'Show or hide connections',
+    KeyBinding(LogicalKeyboardKey.keyB, primary: true),
+  ),
   save('Save', KeyBinding(LogicalKeyboardKey.keyS, primary: true)),
   runStatement(
     'Run statement',
