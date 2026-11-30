@@ -218,6 +218,8 @@ jobs:
           sparse-checkout: .github/release-notes
       # Notes come from .github/release-notes/<tag>.md when it exists.
       - name: Release notes
+        # This job has no app/ checkout, the default working directory.
+        working-directory: ${{ github.workspace }}
         run: |
           notes="src/.github/release-notes/${GITHUB_REF_NAME}.md"
           if [[ -f "$notes" ]]; then cp "$notes" notes.md; else : > notes.md; fi
