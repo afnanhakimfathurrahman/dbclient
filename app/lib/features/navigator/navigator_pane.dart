@@ -102,6 +102,16 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
     await ref.read(sessionsProvider.notifier).disconnect(config.id);
   }
 
+  /// Drops the session and opens a new one, keeping the tree as it was.
+  Future<void> _reconnect(ConnectionConfig config) async {
+    final open = {..._expanded.where((k) => k.contains(config.id))};
+    await _disconnect(config);
+    if (!mounted) return;
+    invalidateMetadata(ref, config.id);
+    final driver = await connectWithPrompt(context, ref, config);
+    if (driver != null && mounted) setState(() => _expanded.addAll(open));
+  }
+
   void _refresh(ConnectionConfig config) => invalidateMetadata(ref, config.id);
 
   void _notify(String message) {
@@ -658,6 +668,7 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
             'sessions' => _openSessions(config),
             'connect' => _toggleConnection(config),
             'disconnect' => _disconnect(config),
+            'reconnect' => _reconnect(config),
             'refresh' => _refresh(config),
             'edit' => _edit(config),
             'delete' => _delete(config),
@@ -681,6 +692,10 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
               ),
             if (session?.status == SessionStatus.connected) ...[
               const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
+              const PopupMenuItem(
+                value: 'reconnect',
+                child: Text('Reconnect'),
+              ),
               const PopupMenuItem(
                 value: 'disconnect',
                 child: Text('Disconnect'),
