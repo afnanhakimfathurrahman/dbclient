@@ -251,33 +251,37 @@ app/
 
 ---
 
-## 13. Planned for 1.1: JavaScript in the MongoDB editor
+## 13. JavaScript in the MongoDB editor (1.1)
 
-Today the MongoDB editor runs a mongosh *subset* (`use`, `show`, `db.coll.method(...)`
-chains, literal values). Real mongosh scripts fail: `const`, functions, `printjson`,
-`db.getSiblingDB(...)`, `Date.now()`, `Math.*`, loops. 1.1 makes those scripts run
-unchanged.
+The MongoDB editor runs mongosh scripts unchanged: `const`/`let`, functions and
+arrows, loops, destructuring, template strings, `try`/`catch`, `printjson`,
+`db.getSiblingDB(...)`, `Date.now()`, `Math.*`, `JSON`, BSON helpers.
 
-- **Engine**: embed QuickJS through FFI on every platform (one engine, same behavior
-  everywhere; about 1 MB per build). `flutter_js` is the candidate; it uses
-  JavaScriptCore on Apple platforms, so check that difference before choosing it.
-- **Shell API** in a bundled JS prelude: `db`, `db.getSiblingDB()`,
-  `db.getCollection()`, collection methods and cursors, `use`, `print`, `printjson`,
-  and the BSON helpers `ObjectId`, `ISODate`, `Long`, `Decimal128`, `UUID`. Values
-  cross to Dart as Extended JSON (`mongo_json.dart` already converts both ways).
-- **Sync-looking calls over an async driver** (the main risk): mongosh scripts call
-  `db.c.find().toArray()` without `await`. Plan: rewrite the script before running it
-  to insert `await` on shell calls (what mongosh's async-rewriter does), using a
-  bundled JS parser. Fallback: run the engine in its own isolate and block it on each
-  driver call.
-- **Commands go through the existing path**: every shell call becomes the same
+- **Engine**: a JavaScript interpreter written in Dart
+  (`drivers/mongodb/js/`: parser, tree-walking interpreter, built-ins). No
+  native engine, so it behaves the same on every platform and adds no build
+  step. It covers ES2020 statements and expressions except classes,
+  generators, getters/setters and modules.
+- **Sync-looking calls over an async driver**: the interpreter is async
+  inside (every expression is awaited), so `db.c.find().toArray()` waits for
+  the driver without `await` and without rewriting the script.
+- **Shell API** (`mongo_js.dart`): `db`, `use`, `show`, collections, cursors
+  (`sort`/`limit`/`toArray`/`forEach`/`map`/`next`…), `print`, `printjson`,
+  `console.log`, `sleep`, and `ObjectId`, `ISODate`, `Long`, `Int32`,
+  `Decimal128`, `UUID`, `Timestamp`, `BinData`. Dates are mutable `JsDate`s
+  inside scripts and BSON dates at the driver boundary.
+- **Commands go through the existing path**: each shell call becomes the
   command document `runMongoStatement` builds, so read-only connections, the
-  production guard and query cancel keep working. No file, network or process access
-  from scripts. Cancel interrupts the engine; there's a time limit.
-- **Output**: `print`/`printjson` go to a console pane; each cursor or returned value
-  becomes a result tab in the grid, like several statements do today.
-- **Fallback**: scripts the current parser accepts keep using it (faster, no engine
-  start-up); JS mode runs only when they need it.
-- **Tests**: the campaign-performance script (constants, arrow-function helpers,
-  `getSiblingDB`, `printjson`, `Date.now()`) as the acceptance case, plus unit tests
-  for the prelude and the `await` rewrite.
+  production guard and query cancel keep working. `toArray()` reads every
+  batch (getMore) up to 10,000 documents. Scripts can't reach files, the
+  network or processes. Cancel stops the interpreter at its next step; it
+  yields to the UI during long loops.
+- **Output**: each `printjson` and each top-level expression's value becomes
+  a result tab (documents in the grid, a cursor shows its first page);
+  `print`/`console.log` lines are grouped into a text result.
+- **Fallback**: statements the mongosh-subset parser reads keep using it.
+  Run on a JavaScript statement also runs the declarations (and `use`) above
+  it, so it sees their constants and helpers; line numbers in errors match
+  the editor.
+- **Tests**: `test/mongo_js_test.dart`, with the campaign-performance script
+  as the acceptance case.

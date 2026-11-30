@@ -9,6 +9,8 @@ import '../data/repositories.dart';
 import '../drivers/document.dart';
 import '../drivers/driver.dart';
 import '../drivers/key_value.dart';
+import '../drivers/mongodb/collection_admin.dart';
+import '../drivers/mongodb/mongo_js.dart';
 import '../drivers/mongodb/mongo_json.dart';
 import '../drivers/mongodb/mongo_shell.dart';
 import '../drivers/query_guard.dart';
@@ -502,6 +504,103 @@ class CollectionTab extends WorkspaceTab {
   }
 }
 
+/// A MongoDB database's collections with their sizes, as Compass lists
+/// them; collections can be selected and dropped.
+class CollectionsTab extends WorkspaceTab {
+  CollectionsTab({required this.connectionId, required this.database});
+
+  @override
+  final String connectionId;
+  final String database;
+
+  @override
+  String get title => database;
+
+  List<CollectionInfo> _collections = const [];
+  List<CollectionInfo> get collections => _collections;
+
+  /// Sizes by collection name; filled in after the list loads.
+  final stats = <String, CollectionStats>{};
+
+  /// Selected collection names, for dropping several at once.
+  final selected = <String>{};
+
+  Object? _error;
+  Object? get error => _error;
+
+  bool _loaded = false;
+  bool get loaded => _loaded;
+
+  bool _loading = false;
+  @override
+  bool get busy => _loading;
+
+  bool shows(String connectionId, String database) =>
+      this.connectionId == connectionId && this.database == database;
+
+  void toggle(String name, bool on) {
+    if (on) {
+      selected.add(name);
+    } else {
+      selected.remove(name);
+    }
+    notifyListeners();
+  }
+
+  /// Selects all of [names], or none if they all are.
+  void toggleAll(Iterable<String> names) {
+    final list = names.toList();
+    if (list.every(selected.contains)) {
+      selected.removeAll(list);
+    } else {
+      selected.addAll(list);
+    }
+    notifyListeners();
+  }
+
+  Future<void> refresh(DocumentDriver driver) async {
+    if (_loading) return;
+    _loading = true;
+    notifyListeners();
+    try {
+      _collections = await driver.listCollections(database);
+      _error = null;
+      _loaded = true;
+      final names = {for (final c in _collections) c.name};
+      selected.retainWhere(names.contains);
+      stats.removeWhere((name, _) => !names.contains(name));
+      notifyListeners();
+      // A few at a time: enough to be quick, not to flood the server.
+      final queue = [..._collections];
+      Future<void> worker() async {
+        while (queue.isNotEmpty) {
+          final info = queue.removeLast();
+          stats[info.name] = await collectionStats(driver, database, info);
+          notifyListeners();
+        }
+      }
+
+      await Future.wait([for (var i = 0; i < 4; i++) worker()]);
+    } on DriverException catch (e) {
+      _error = e;
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Takes dropped collections off the list.
+  void forget(List<String> names) {
+    _collections = [
+      for (final c in _collections)
+        if (!names.contains(c.name)) c,
+    ];
+    stats.removeWhere((name, _) => names.contains(name));
+    selected.removeAll(names);
+    notifyListeners();
+  }
+}
+
 /// The session manager of a SQL connection: the server's sessions, their
 /// locks and who blocks whom, with kill actions.
 class SessionsTab extends WorkspaceTab {
@@ -812,14 +911,33 @@ class MongoEditorTab extends SavableScript {
     return [for (final s in splitMongoScript(source)) s.text];
   }
 
-  int _cursorOffset(String text) {
-    final position = controller.selection.extent;
+  int _cursorOffset(String text) =>
+      _offsetOf(text, controller.selection.extent);
+
+  int _offsetOf(String text, CodeLinePosition position) {
     final lines = text.split('\n');
     var offset = 0;
     for (var i = 0; i < position.index && i < lines.length; i++) {
       offset += lines[i].length + 1;
     }
-    return offset + position.offset;
+    return (offset + position.offset).clamp(0, text.length);
+  }
+
+  /// The JavaScript program Run (or Script, with [script]) executes, or
+  /// null when the statements are plain mongosh and run one by one; see
+  /// [mongoJavaScriptToRun].
+  String? javaScriptToRun({required bool script}) {
+    final text = controller.text;
+    final selection = controller.selection;
+    final hasSelection = controller.selectedText.trim().isNotEmpty;
+    final a = _offsetOf(text, selection.base);
+    final b = _offsetOf(text, selection.extent);
+    return mongoJavaScriptToRun(
+      text,
+      all: script,
+      cursor: b,
+      selection: hasSelection ? (a < b ? (a, b) : (b, a)) : null,
+    );
   }
 
   /// Runs [statements] in order, stopping at the first error or on
@@ -862,20 +980,71 @@ class MongoEditorTab extends SavableScript {
         onAbandon: onAbandon,
       );
     } finally {
-      _outcomes = List.unmodifiable(outcomes);
-      final failed = outcomes.indexWhere((o) => o.error != null);
-      final withDocs = outcomes.lastIndexWhere(
-        (o) => o.result?.page.documents.isNotEmpty ?? false,
-      );
-      _selectedOutcome = failed != -1
-          ? failed
-          : (withDocs != -1 ? withDocs : outcomes.length - 1).clamp(
-              0,
-              outcomes.length,
-            );
-      _running = false;
-      notifyListeners();
+      _finishRun(outcomes);
     }
+  }
+
+  /// Runs [program] as JavaScript ([runMongoScript]): each thing it shows
+  /// becomes an outcome; an error ends the run.
+  Future<void> runJavaScript(
+    String program,
+    DocumentDriver driver, {
+    Future<void> Function()? onAbandon,
+  }) async {
+    if (_running) return;
+    _running = true;
+    _outcomes = const [];
+    _selectedOutcome = 0;
+    notifyListeners();
+    final outcomes = <MongoOutcome>[];
+    try {
+      await _cancellable(
+        (scope) async {
+          try {
+            _database = await scope.guard(
+              runMongoScript(
+                driver,
+                _database,
+                program,
+                limit: limit,
+                isCancelled: () => scope.cancelled,
+                onResult: (statement, result) {
+                  outcomes.add(MongoOutcome(statement, result: result));
+                  _outcomes = List.unmodifiable(outcomes);
+                  notifyListeners();
+                },
+              ),
+            );
+          } on MongoScriptError catch (e) {
+            _database = e.database;
+            outcomes.add(MongoOutcome(e.statement, error: e.error));
+          } on DriverException catch (e) {
+            // Cancelled.
+            outcomes.add(MongoOutcome(program.trim(), error: e));
+          }
+        },
+        stop: driver.cancel,
+        onAbandon: onAbandon,
+      );
+    } finally {
+      _finishRun(outcomes);
+    }
+  }
+
+  void _finishRun(List<MongoOutcome> outcomes) {
+    _outcomes = List.unmodifiable(outcomes);
+    final failed = outcomes.indexWhere((o) => o.error != null);
+    final withDocs = outcomes.lastIndexWhere(
+      (o) => o.result?.page.documents.isNotEmpty ?? false,
+    );
+    _selectedOutcome = failed != -1
+        ? failed
+        : (withDocs != -1 ? withDocs : outcomes.length - 1).clamp(
+            0,
+            outcomes.length,
+          );
+    _running = false;
+    notifyListeners();
   }
 
   @override
@@ -1138,6 +1307,35 @@ class WorkspaceTabsNotifier extends Notifier<WorkspaceTabsState> {
     }
     final tab = SessionsTab(connectionId: connectionId);
     state = WorkspaceTabsState(tabs: [...state.tabs, tab], activeId: tab.id);
+  }
+
+  /// Opens the collections page of a MongoDB database, or switches to it.
+  void openCollections(String connectionId, String database) {
+    for (final tab in state.tabs) {
+      if (tab is CollectionsTab && tab.shows(connectionId, database)) {
+        activate(tab.id);
+        return;
+      }
+    }
+    final tab = CollectionsTab(connectionId: connectionId, database: database);
+    state = WorkspaceTabsState(tabs: [...state.tabs, tab], activeId: tab.id);
+  }
+
+  /// After collections were dropped: closes their tabs and takes them off
+  /// the database's collections page.
+  void collectionsDropped(
+    String connectionId,
+    String database,
+    List<String> names,
+  ) {
+    for (final tab in [...state.tabs]) {
+      if (tab is CollectionTab &&
+          names.any((name) => tab.shows(connectionId, database, name))) {
+        close(tab.id);
+      } else if (tab is CollectionsTab && tab.shows(connectionId, database)) {
+        tab.forget(names);
+      }
+    }
   }
 
   /// Opens a Redis database, or switches to it if already open.

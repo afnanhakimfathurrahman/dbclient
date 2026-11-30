@@ -21,6 +21,7 @@ import '../ai/ask_ai_dialog.dart';
 import '../connections/connection_dialog.dart';
 import '../history/history_dialog.dart';
 import '../documents/collection_view.dart';
+import '../documents/collections_view.dart';
 import '../documents/mongo_editor_view.dart';
 import '../inspector/inspector_view.dart';
 import '../keyvalue/redis_view.dart';
@@ -59,6 +60,10 @@ class Workspace extends ConsumerWidget {
               tab: active,
             ),
             CollectionTab() => CollectionView(
+              key: ValueKey(active.id),
+              tab: active,
+            ),
+            CollectionsTab() => CollectionsView(
               key: ValueKey(active.id),
               tab: active,
             ),
