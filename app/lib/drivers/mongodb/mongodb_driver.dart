@@ -25,6 +25,9 @@ class MongoDriver implements DocumentDriver {
   /// least recently used first.
   static const _maxOpen = 3;
 
+  /// mongo_dart's error when the connection to the primary has closed.
+  static const _noMaster = 'No master connection';
+
   String? _password;
 
   /// Open connections, least recently used first.
@@ -62,22 +65,43 @@ class MongoDriver implements DocumentDriver {
         '${params.isEmpty ? '' : '?${params.join('&')}'}';
   }
 
-  Future<mongo.Db> _db(String database) => _dbs.putIfAbsent(database, () async {
-    try {
-      final db = await mongo.Db.create(_uriFor(database));
-      await db
-          .open(
-            secure: config.tlsMode != TlsMode.disable,
-            tlsAllowInvalidCertificates: config.tlsMode == TlsMode.require,
-          )
-          .timeout(_openTimeout);
-      return db;
-    } catch (_) {
-      // Let the next call retry instead of caching the failure.
-      unawaited(_dbs.remove(database)?.then((_) {}, onError: (_) {}));
-      rethrow;
+  /// The open connection to [database]. One the server or the network
+  /// dropped (idle timeout, failover) is replaced by a new one.
+  Future<mongo.Db> _db(String database) async {
+    final cached = _dbs[database];
+    if (cached != null) {
+      final db = await cached;
+      if (db.isConnected) return db;
+      _drop(database, cached);
     }
-  });
+    return _open(database);
+  }
+
+  /// Forgets [database]'s connection if it is still [cached], and closes it.
+  void _drop(String database, Future<mongo.Db> cached) {
+    if (identical(_dbs[database], cached)) _dbs.remove(database);
+    unawaited(
+      cached.then((db) => db.close()).then((_) {}, onError: (Object _) {}),
+    );
+  }
+
+  Future<mongo.Db> _open(String database) =>
+      _dbs.putIfAbsent(database, () async {
+        try {
+          final db = await mongo.Db.create(_uriFor(database));
+          await db
+              .open(
+                secure: config.tlsMode != TlsMode.disable,
+                tlsAllowInvalidCertificates: config.tlsMode == TlsMode.require,
+              )
+              .timeout(_openTimeout);
+          return db;
+        } catch (_) {
+          // Let the next call retry instead of caching the failure.
+          unawaited(_dbs.remove(database)?.then((_) {}, onError: (_) {}));
+          rethrow;
+        }
+      });
 
   Future<mongo.DbCollection> _collection(String database, String name) async =>
       (await _db(database)).collection(name);
@@ -391,6 +415,12 @@ class MongoDriver implements DocumentDriver {
     // Most recently used last.
     if (_dbs.remove(database) case final db?) _dbs[database] = db;
     try {
+      return await _guard(body);
+    } on DriverException catch (e) {
+      // The connection died while idle. mongo_dart throws this before
+      // sending anything, so running again on a new connection is safe.
+      if (e.message != _noMaster) rethrow;
+      if (_dbs[database] case final cached?) _drop(database, cached);
       return await _guard(body);
     } finally {
       if ((_busy[database] = _busy[database]! - 1) == 0) _busy.remove(database);
