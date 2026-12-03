@@ -106,7 +106,7 @@ void main() {
           home: Scaffold(
             body: SqlEditor(
               controller: controller,
-              objectAt: (line, offset) {
+              objectAt: (line, offset) async {
                 final parts = namePartsAt(line, offset);
                 return parts?.last.name == 'users'
                     ? const DbObject(
@@ -154,6 +154,30 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
       expect(opened.single.name, 'users');
+    });
+
+    testWidgets('Ctrl+hover shows the name as a link', variant: desktop, (
+      tester,
+    ) async {
+      await pump(tester);
+      final linkCursor = find.byWidgetPredicate(
+        (w) => w is MouseRegion && w.cursor == SystemMouseCursors.click,
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: onText(tester));
+      await mouse.moveTo(onText(tester) + const Offset(5, 0));
+      await tester.pumpAndSettle();
+      expect(linkCursor, findsNothing);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(linkCursor, findsOneWidget);
+
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(linkCursor, findsNothing);
+      expect(opened, isEmpty);
     });
   });
 }

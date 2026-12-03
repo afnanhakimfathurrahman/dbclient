@@ -8,11 +8,56 @@ import 'sql_completion.dart';
 /// A name segment: its text without quotes, and whether it was quoted.
 typedef NamePart = ({String name, bool quoted});
 
+typedef _Token = (int start, int end, NamePart? part);
+
 /// The dotted name in [line] at [offset], up to and including the segment
 /// at [offset] (`public` for a click on `public` in `public.users`); null
 /// when [offset] is not on a name, or is in a string or comment.
 List<NamePart>? namePartsAt(String line, int offset) {
-  final tokens = <(int start, int end, NamePart? part)>[];
+  final tokens = _tokens(line);
+  final at = _tokenAt(tokens, offset);
+  if (at == null) return null;
+
+  final parts = <NamePart>[tokens[at].$3!];
+  var k = at;
+  while (k >= 2 &&
+      line[tokens[k - 1].$1] == '.' &&
+      tokens[k - 1].$3 == null &&
+      tokens[k - 2].$3 != null &&
+      tokens[k - 2].$2 == tokens[k - 1].$1 &&
+      tokens[k - 1].$2 == tokens[k].$1) {
+    parts.insert(0, tokens[k - 2].$3!);
+    k -= 2;
+  }
+  return parts;
+}
+
+/// Where the name segment at [offset] in [line] starts and ends, quotes
+/// included: what Ctrl/Cmd+hover underlines. Null like [namePartsAt].
+(int start, int end)? nameRangeAt(String line, int offset) {
+  final tokens = _tokens(line);
+  final at = _tokenAt(tokens, offset);
+  return at == null ? null : (tokens[at].$1, tokens[at].$2);
+}
+
+/// The name token under [offset]; one ending at it counts, so a click just
+/// after the last letter still finds the name.
+int? _tokenAt(List<_Token> tokens, int offset) {
+  int? at;
+  for (var k = 0; k < tokens.length; k++) {
+    final (start, end, part) = tokens[k];
+    if (part != null && start <= offset && offset <= end) {
+      at = k;
+      if (offset < end) break;
+    }
+  }
+  return at;
+}
+
+/// [line] cut into names (with their text), strings, dots and other
+/// characters (without); a line comment ends it.
+List<_Token> _tokens(String line) {
+  final tokens = <_Token>[];
   final ident = RegExp(r'[\p{L}_][\p{L}\p{N}_$]*', unicode: true);
   var i = 0;
   while (i < line.length) {
@@ -58,31 +103,7 @@ List<NamePart>? namePartsAt(String line, int offset) {
       i++;
     }
   }
-
-  // The name token under the offset; one ending at it counts, so a click
-  // just after the last letter still finds the name.
-  int? at;
-  for (var k = 0; k < tokens.length; k++) {
-    final (start, end, part) = tokens[k];
-    if (part != null && start <= offset && offset <= end) {
-      at = k;
-      if (offset < end) break;
-    }
-  }
-  if (at == null) return null;
-
-  final parts = <NamePart>[tokens[at].$3!];
-  var k = at;
-  while (k >= 2 &&
-      line[tokens[k - 1].$1] == '.' &&
-      tokens[k - 1].$3 == null &&
-      tokens[k - 2].$3 != null &&
-      tokens[k - 2].$2 == tokens[k - 1].$1 &&
-      tokens[k - 1].$2 == tokens[k].$1) {
-    parts.insert(0, tokens[k - 2].$3!);
-    k -= 2;
-  }
-  return parts;
+  return tokens;
 }
 
 /// The table, view or other object [parts] names in [catalog], from

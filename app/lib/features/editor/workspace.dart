@@ -231,6 +231,36 @@ class _EditorViewState extends ConsumerState<EditorView> {
     );
   }
 
+  /// The table or other object named at [offset] in [line]. Metadata the
+  /// name needs that hasn't loaded yet (a schema never opened in the
+  /// navigator) is loaded first, so the first Ctrl/Cmd+click works.
+  Future<DbObject?> _objectAt(
+    String connectionId,
+    String line,
+    int offset,
+  ) async {
+    final parts = namePartsAt(line, offset);
+    if (parts == null) return null;
+    final catalog = ProviderSqlCatalog(ref, connectionId);
+    if (resolveObject(catalog, parts) case final object?) return object;
+    if (ref.read(sqlDriverProvider(connectionId)) == null) return null;
+    try {
+      final schemas = await ref.read(schemasProvider(connectionId).future);
+      final qualifier = parts.length >= 2
+          ? parts[parts.length - 2].name.toLowerCase()
+          : null;
+      await Future.wait([
+        for (final schema in {?catalog.defaultSchema, ...schemas})
+          if (qualifier == null || schema.toLowerCase() == qualifier)
+            ref.read(objectsProvider((connectionId, schema)).future),
+      ]);
+    } on Object {
+      return null;
+    }
+    if (!mounted) return null;
+    return resolveObject(catalog, parts);
+  }
+
   Future<void> _showHistory() async {
     final sql = await showHistoryDialog(
       context,
@@ -304,14 +334,8 @@ class _EditorViewState extends ConsumerState<EditorView> {
                     child: SqlEditor(
                       controller: tab.controller,
                       completion: _completion,
-                      objectAt: (line, offset) {
-                        final parts = namePartsAt(line, offset);
-                        if (parts == null) return null;
-                        return resolveObject(
-                          ProviderSqlCatalog(ref, tab.connectionId),
-                          parts,
-                        );
-                      },
+                      objectAt: (line, offset) =>
+                          _objectAt(tab.connectionId, line, offset),
                       onOpenObject: (object) => ref
                           .read(workspaceTabsProvider.notifier)
                           .openInspector(tab.connectionId, object),
@@ -660,7 +684,7 @@ class _SqlEditorShortcuts extends DefaultCodeShortcutsActivatorsBuilder {
 }
 
 /// SQL code editor with Postgres highlighting. Also used read-only for DDL.
-class SqlEditor extends StatelessWidget {
+class SqlEditor extends StatefulWidget {
   const SqlEditor({
     super.key,
     required this.controller,
@@ -675,35 +699,11 @@ class SqlEditor extends StatelessWidget {
   final CodeLineEditingController controller;
   final bool readOnly;
 
-  /// The database object named at [offset] in [line], for Ctrl/Cmd+click
-  /// and the context menu's Open action; null for no object links.
-  final DbObject? Function(String line, int offset)? objectAt;
+  /// The database object named at [offset] in [line], for Ctrl/Cmd+click,
+  /// Ctrl/Cmd+hover links and the context menu's Open action; null for no
+  /// object links.
+  final Future<DbObject?> Function(String line, int offset)? objectAt;
   final ValueChanged<DbObject>? onOpenObject;
-
-  DbObject? _objectAt(CodeLinePosition position) {
-    final objectAt = this.objectAt;
-    if (objectAt == null || onOpenObject == null) return null;
-    if (position.index >= controller.codeLines.length) return null;
-    return objectAt(controller.codeLines[position.index].text, position.offset);
-  }
-
-  /// Ctrl/Cmd+click: the click has moved the caret to the name by the time
-  /// the event's gestures finish.
-  void _onPointerUp(PointerUpEvent event) {
-    final keyboard = HardwareKeyboard.instance;
-    if (!keyboard.isControlPressed && !keyboard.isMetaPressed) return;
-    Future.microtask(() {
-      final selection = controller.selection;
-      if (!selection.isCollapsed) return;
-      final object = _objectAt(
-        CodeLinePosition(
-          index: selection.extentIndex,
-          offset: selection.extentOffset,
-        ),
-      );
-      if (object != null) onOpenObject?.call(object);
-    });
-  }
 
   /// Highlighting; PostgreSQL SQL when [language] is null.
   final String languageName;
@@ -713,7 +713,157 @@ class SqlEditor extends StatelessWidget {
   final CodeAutocompletePromptsBuilder? completion;
 
   @override
+  State<SqlEditor> createState() => _SqlEditorState();
+}
+
+/// A name shown as a link: where it is in the text, the object it opens,
+/// and its box in the editor's coordinates.
+typedef _ObjectLink = ({
+  int line,
+  (int, int) range,
+  DbObject object,
+  Rect rect,
+});
+
+class _SqlEditorState extends State<SqlEditor> {
+  final _stackKey = GlobalKey();
+
+  /// The mouse, in global coordinates, while it's over the editor.
+  Offset? _pointer;
+  _ObjectLink? _link;
+
+  /// Bumped on every new lookup, so a slow one can't show a stale link.
+  int _lookup = 0;
+
+  bool get _linking => widget.objectAt != null && widget.onOpenObject != null;
+
+  static bool get _modifierPressed {
+    final keyboard = HardwareKeyboard.instance;
+    return keyboard.isControlPressed || keyboard.isMetaPressed;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+    widget.controller.addListener(_clearLink);
+  }
+
+  @override
+  void didUpdateWidget(SqlEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_clearLink);
+      widget.controller.addListener(_clearLink);
+    }
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    widget.controller.removeListener(_clearLink);
+    super.dispose();
+  }
+
+  Future<DbObject?> _objectAt(CodeLinePosition position) async {
+    final objectAt = widget.objectAt;
+    if (objectAt == null || widget.onOpenObject == null) return null;
+    final lines = widget.controller.codeLines;
+    if (position.index >= lines.length) return null;
+    return objectAt(lines[position.index].text, position.offset);
+  }
+
+  /// Pressing or releasing Ctrl/Cmd shows or hides the link under the
+  /// mouse.
+  bool _onKey(KeyEvent event) {
+    if (_linking && _pointer != null) _updateLink();
+    return false;
+  }
+
+  void _clearLink() {
+    _lookup++;
+    if (_link != null && mounted) setState(() => _link = null);
+  }
+
+  /// Underlines the table or other object name under the mouse while
+  /// Ctrl/Cmd is held.
+  Future<void> _updateLink() async {
+    final pointer = _pointer;
+    final hit = pointer == null || !_modifierPressed
+        ? null
+        : _codeHitAt(context, pointer);
+    final lines = widget.controller.codeLines;
+    if (hit == null || hit.position.index >= lines.length) return _clearLink();
+    final position = hit.position;
+    final range = nameRangeAt(lines[position.index].text, position.offset);
+    if (range == null) return _clearLink();
+    if (_link case final link?
+        when link.line == position.index && link.range == range) {
+      return;
+    }
+
+    final lookup = ++_lookup;
+    final object = await _objectAt(position);
+    if (!mounted || lookup != _lookup) return;
+    final stack = _stackKey.currentContext?.findRenderObject();
+    Offset? at(int offset, {required bool bottom}) {
+      try {
+        final global = hit.render.calculateTextPositionScreenOffset(
+          CodeLinePosition(index: position.index, offset: offset),
+          bottom,
+        );
+        return global is Offset && stack is RenderBox
+            ? stack.globalToLocal(global)
+            : null;
+      } on NoSuchMethodError {
+        return null;
+      }
+    }
+
+    final topLeft = at(range.$1, bottom: false);
+    final bottomRight = at(range.$2, bottom: true);
+    if (object == null || topLeft == null || bottomRight == null) {
+      return _clearLink();
+    }
+    setState(() {
+      _link = (
+        line: position.index,
+        range: range,
+        object: object,
+        rect: Rect.fromPoints(topLeft, bottomRight),
+      );
+    });
+  }
+
+  /// Ctrl/Cmd+click opens the object: the one the link shows, else the
+  /// one at the caret, which the click has moved by the time the event's
+  /// gestures finish.
+  void _onPointerUp(PointerUpEvent event) {
+    if (!_modifierPressed) return;
+    if (_link case final link?) {
+      _clearLink();
+      widget.onOpenObject?.call(link.object);
+      return;
+    }
+    Future.microtask(() async {
+      final selection = widget.controller.selection;
+      if (!selection.isCollapsed) return;
+      final object = await _objectAt(
+        CodeLinePosition(
+          index: selection.extentIndex,
+          offset: selection.extentOffset,
+        ),
+      );
+      if (object != null && mounted) widget.onOpenObject?.call(object);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final readOnly = widget.readOnly;
+    final languageName = widget.languageName;
+    final language = widget.language;
     final theme = Theme.of(context);
     final codeTheme =
         theme.extension<SqlCodeTheme>()?.styles ??
@@ -765,10 +915,51 @@ class SqlEditor extends StatelessWidget {
             );
           },
     );
-    final linked = objectAt == null
+    final link = _link;
+    final linked = !_linking
         ? editor
-        : Listener(onPointerUp: _onPointerUp, child: editor);
-    final completion = this.completion;
+        : Listener(
+            onPointerUp: _onPointerUp,
+            // Scrolling moves the text away from the underline.
+            onPointerSignal: (_) => _clearLink(),
+            child: MouseRegion(
+              onHover: (event) {
+                _pointer = event.position;
+                _updateLink();
+              },
+              onExit: (_) {
+                _pointer = null;
+                _clearLink();
+              },
+              child: Stack(
+                key: _stackKey,
+                children: [
+                  editor,
+                  if (link != null) ...[
+                    Positioned(
+                      left: link.rect.left,
+                      width: link.rect.width,
+                      top: link.rect.bottom - 3,
+                      height: 1.5,
+                      child: IgnorePointer(
+                        child: ColoredBox(color: theme.colorScheme.primary),
+                      ),
+                    ),
+                    // On top of the editor's text cursor; translucent, so
+                    // the click still reaches the editor.
+                    Positioned.fromRect(
+                      rect: link.rect,
+                      child: const MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        hitTestBehavior: HitTestBehavior.translucent,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+    final completion = widget.completion;
     if (completion == null || readOnly) return linked;
     return CodeAutocomplete(
       viewBuilder: (context, notifier, onSelected) =>
@@ -784,29 +975,31 @@ class SqlEditor extends StatelessWidget {
 class _SqlContextMenu implements SelectionToolbarController {
   const _SqlContextMenu(this.editor);
 
-  final SqlEditor editor;
+  final _SqlEditorState editor;
 
   @override
-  void show({
+  Future<void> show({
     required BuildContext context,
     required CodeLineEditingController controller,
     required TextSelectionToolbarAnchors anchors,
     Rect? renderRect,
     required LayerLink layerLink,
     required ValueNotifier<bool> visibility,
-  }) {
+  }) async {
     final at = anchors.primaryAnchor;
-    final position = _textPositionAt(context, at);
-    final object = position == null ? null : editor._objectAt(position);
+    final position = _codeHitAt(context, at)?.position;
+    final object = position == null ? null : await editor._objectAt(position);
+    if (!context.mounted) return;
     final hasSelection = !controller.selection.isCollapsed;
-    final editable = !editor.readOnly;
-    showMenu<VoidCallback>(
+    final editable = !editor.widget.readOnly;
+    final onOpenObject = editor.widget.onOpenObject;
+    await showMenu<VoidCallback>(
       context: context,
       position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
       items: [
         if (object != null) ...[
           PopupMenuItem(
-            value: () => editor.onOpenObject?.call(object),
+            value: () => onOpenObject?.call(object),
             child: Text(
               'Open ${object.kind.label.toLowerCase()} ${object.name}',
             ),
@@ -838,11 +1031,14 @@ class _SqlContextMenu implements SelectionToolbarController {
   void hide(BuildContext context) {}
 }
 
-/// The text position under the global point [at]. A right-click doesn't
-/// move the caret, and re_editor keeps its hit-testing on a private render
-/// object, so its public calculateTextPosition is called dynamically on
-/// whatever was hit.
-CodeLinePosition? _textPositionAt(BuildContext context, Offset at) {
+/// The text position under the global point [at], and the editor's render
+/// object. A right-click or a hover doesn't move the caret, and re_editor
+/// keeps its hit-testing on a private render object, so its public
+/// calculateTextPosition is called dynamically on whatever was hit.
+({dynamic render, CodeLinePosition position})? _codeHitAt(
+  BuildContext context,
+  Offset at,
+) {
   final result = HitTestResult();
   WidgetsBinding.instance.hitTestInView(result, at, View.of(context).viewId);
   for (final entry in result.path) {
@@ -852,7 +1048,9 @@ CodeLinePosition? _textPositionAt(BuildContext context, Offset at) {
       final position = (target as dynamic).calculateTextPosition(
         target.globalToLocal(at),
       );
-      if (position is CodeLinePosition) return position;
+      if (position is CodeLinePosition) {
+        return (render: target, position: position);
+      }
     } on NoSuchMethodError {
       continue;
     }
