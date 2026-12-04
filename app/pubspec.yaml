@@ -51,7 +51,7 @@ dependencies:
   http: ^1.6.0
   mongo_dart: ^0.10.10
   fixnum: ^1.1.1
-  decimal: ^3.2.6
+  decimal: ^3.2.7
   mysql_client: ^0.0.27
   mssql: ^0.2.0
   oracledb: ^1.6.0
