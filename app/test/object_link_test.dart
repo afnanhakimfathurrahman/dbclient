@@ -180,4 +180,37 @@ void main() {
       expect(opened, isEmpty);
     });
   });
+
+  testWidgets(
+    'hardware arrow keys move the cursor on phones',
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    (tester) async {
+      final controller = CodeLineEditingController.fromText('select 1\nfrom t');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          // Read-only: re_editor never cancels its mobile cursor-blink timer.
+          home: Scaffold(
+            body: SqlEditor(controller: controller, readOnly: true),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(CodeEditor));
+      await tester.pumpAndSettle();
+      controller.selection = const CodeLineSelection.collapsed(
+        index: 0,
+        offset: 0,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      expect(controller.selection.extentIndex, 1);
+      expect(controller.selection.extentOffset, 1);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(controller.selection.isCollapsed, isFalse);
+    },
+  );
 }

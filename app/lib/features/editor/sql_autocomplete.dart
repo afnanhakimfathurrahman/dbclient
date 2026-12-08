@@ -117,6 +117,7 @@ class SqlCompletionList extends StatefulWidget implements PreferredSizeWidget {
     super.key,
     required this.notifier,
     required this.onSelected,
+    this.maxWidth = double.infinity,
   });
 
   static const _rowHeight = 26.0;
@@ -126,9 +127,13 @@ class SqlCompletionList extends StatefulWidget implements PreferredSizeWidget {
   final ValueNotifier<CodeAutocompleteEditingValue> notifier;
   final ValueChanged<CodeAutocompleteResult> onSelected;
 
+  /// Narrow (phone) screens shrink the popup; at full width it would be
+  /// pushed off the left edge, hiding the names.
+  final double maxWidth;
+
   @override
   Size get preferredSize => Size(
-    _width,
+    _width.clamp(0, maxWidth),
     // +2 for the border.
     (notifier.value.prompts.length.clamp(1, _maxRows)) * _rowHeight + 2,
   );

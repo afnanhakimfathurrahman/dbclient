@@ -858,6 +858,54 @@ class _SqlEditorState extends State<SqlEditor> {
     });
   }
 
+  static bool get _isMobile =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// Touch selection toolbar: the platform's Cut/Copy/Paste/Select all bar.
+  Widget _mobileToolbar({
+    required BuildContext context,
+    required TextSelectionToolbarAnchors anchors,
+    required CodeLineEditingController controller,
+    required VoidCallback onDismiss,
+    required VoidCallback onRefresh,
+  }) {
+    final hasSelection = !controller.selection.isCollapsed;
+    final editable = !widget.readOnly;
+    VoidCallback run(VoidCallback action) => () {
+      action();
+      onDismiss();
+    };
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: anchors,
+      buttonItems: [
+        if (editable && hasSelection)
+          ContextMenuButtonItem(
+            type: ContextMenuButtonType.cut,
+            onPressed: run(controller.cut),
+          ),
+        if (hasSelection)
+          ContextMenuButtonItem(
+            type: ContextMenuButtonType.copy,
+            onPressed: run(controller.copy),
+          ),
+        if (editable)
+          ContextMenuButtonItem(
+            type: ContextMenuButtonType.paste,
+            onPressed: run(controller.paste),
+          ),
+        ContextMenuButtonItem(
+          type: ContextMenuButtonType.selectAll,
+          // Keeps the toolbar up so the selection can be copied next.
+          onPressed: () {
+            controller.selectAll();
+            onRefresh();
+          },
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
@@ -885,7 +933,10 @@ class _SqlEditorState extends State<SqlEditor> {
         multiLinePrefix: '/*',
         multiLineSuffix: '*/',
       ),
-      toolbarController: _SqlContextMenu(this),
+      // A modal menu would steal focus from the touch selection handles.
+      toolbarController: _isMobile
+          ? MobileSelectionToolbarController(builder: _mobileToolbar)
+          : _SqlContextMenu(this),
       style: CodeEditorStyle(
         fontSize: 14,
         fontFamily: monoFontFamily,
@@ -959,15 +1010,113 @@ class _SqlEditorState extends State<SqlEditor> {
               ),
             ),
           );
+    final keyed = _isMobile ? _MobileKeys(editor: this, child: linked) : linked;
     final completion = widget.completion;
-    if (completion == null || readOnly) return linked;
+    if (completion == null || readOnly) return keyed;
     return CodeAutocomplete(
-      viewBuilder: (context, notifier, onSelected) =>
-          SqlCompletionList(notifier: notifier, onSelected: onSelected),
+      viewBuilder: (context, notifier, onSelected) => SqlCompletionList(
+        notifier: notifier,
+        onSelected: onSelected,
+        maxWidth: MediaQuery.sizeOf(context).width - 16,
+      ),
       promptsBuilder: completion,
-      child: linked,
+      child: keyed,
     );
   }
+}
+
+/// Hardware keyboard keys on Android/iOS, where re_editor binds no
+/// shortcuts: arrows, Home/End, Page Up/Down (with Shift to select), and
+/// select all, cut, copy, paste, undo, redo.
+class _MobileKeys extends StatelessWidget {
+  const _MobileKeys({required this.editor, required this.child});
+
+  final _SqlEditorState editor;
+  final Widget child;
+
+  static const _builder = _SqlEditorShortcuts();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = editor.widget.controller;
+    final editable = !editor.widget.readOnly;
+    final actions = <CodeShortcutType, VoidCallback>{
+      CodeShortcutType.cursorMoveUp: () => c.moveCursor(AxisDirection.up),
+      CodeShortcutType.cursorMoveDown: () => c.moveCursor(AxisDirection.down),
+      CodeShortcutType.cursorMoveForward: () =>
+          c.moveCursor(AxisDirection.right),
+      CodeShortcutType.cursorMoveBackward: () =>
+          c.moveCursor(AxisDirection.left),
+      CodeShortcutType.cursorMoveLineStart: c.moveCursorToLineStart,
+      CodeShortcutType.cursorMoveLineEnd: c.moveCursorToLineEnd,
+      CodeShortcutType.cursorMovePageStart: c.moveCursorToPageStart,
+      CodeShortcutType.cursorMovePageEnd: c.moveCursorToPageEnd,
+      CodeShortcutType.cursorMovePageUp: c.moveCursorToPageUp,
+      CodeShortcutType.cursorMovePageDown: c.moveCursorToPageDown,
+      CodeShortcutType.cursorMoveWordBoundaryForward:
+          c.moveCursorToWordBoundaryForward,
+      CodeShortcutType.cursorMoveWordBoundaryBackward:
+          c.moveCursorToWordBoundaryBackward,
+      CodeShortcutType.selectionExtendUp: () =>
+          c.extendSelection(AxisDirection.up),
+      CodeShortcutType.selectionExtendDown: () =>
+          c.extendSelection(AxisDirection.down),
+      CodeShortcutType.selectionExtendForward: () =>
+          c.extendSelection(AxisDirection.right),
+      CodeShortcutType.selectionExtendBackward: () =>
+          c.extendSelection(AxisDirection.left),
+      CodeShortcutType.selectionExtendLineStart: c.extendSelectionToLineStart,
+      CodeShortcutType.selectionExtendLineEnd: c.extendSelectionToLineEnd,
+      CodeShortcutType.selectionExtendPageStart: c.extendSelectionToPageStart,
+      CodeShortcutType.selectionExtendPageEnd: c.extendSelectionToPageEnd,
+      CodeShortcutType.selectionExtendWordBoundaryForward:
+          c.extendSelectionToWordBoundaryForward,
+      CodeShortcutType.selectionExtendWordBoundaryBackward:
+          c.extendSelectionToWordBoundaryBackward,
+      CodeShortcutType.selectAll: c.selectAll,
+      CodeShortcutType.copy: c.copy,
+      if (editable) ...{
+        CodeShortcutType.cut: c.cut,
+        CodeShortcutType.paste: c.paste,
+        CodeShortcutType.undo: c.undo,
+        CodeShortcutType.redo: c.redo,
+      },
+    };
+    return Shortcuts(
+      shortcuts: {
+        for (final MapEntry(key: type) in actions.entries)
+          for (final activator in _builder.build(type) ?? const [])
+            activator: _MobileKeyIntent(type),
+      },
+      child: Actions(
+        actions: {
+          _MobileKeyIntent: CallbackAction<_MobileKeyIntent>(
+            onInvoke: (intent) {
+              if (c.isComposing) return null;
+              // Up/Down move through an open completion list instead.
+              final original = kCodeShortcutIntents[intent.type]!;
+              final popup = Actions.maybeFind(context, intent: original);
+              if (popup != null &&
+                  popup.isActionEnabled &&
+                  popup.consumesKey(original)) {
+                Actions.invoke(context, original);
+                return null;
+              }
+              actions[intent.type]!();
+              return null;
+            },
+          ),
+        },
+        child: child,
+      ),
+    );
+  }
+}
+
+class _MobileKeyIntent extends Intent {
+  const _MobileKeyIntent(this.type);
+
+  final CodeShortcutType type;
 }
 
 /// Right-click menu: Open for a table or view name under the pointer,
