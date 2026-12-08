@@ -119,7 +119,11 @@ Saved passwords use your desktop's keyring (GNOME Keyring or KWallet).
 ### Android 7.0 or later
 
 Download `db-client-android.apk` on the phone, open it and allow installing
-from that source when asked. Release APKs are signed with the key named in
+from that source when asked. That APK is for 64-bit ARM, which nearly every
+phone is; older 32-bit phones need `db-client-android-arm32.apk`, and x86_64
+emulators `db-client-android-x86_64.apk`. If Android says the package is
+invalid, the download was cut short: compare it with `SHA256SUMS.txt` on the
+release page and download it again. Release APKs are signed with the key named in
 `app/android/key.properties` (not committed); keep that key, since updates
 must be signed with the same one.
 

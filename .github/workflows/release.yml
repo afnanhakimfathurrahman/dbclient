@@ -190,15 +190,23 @@ jobs:
           keyPassword=$PASSWORD
           keyAlias=$ALIAS
           EOF
-      - run: flutter build apk --release
+      # One APK per CPU type: the universal one is ~80 MB, and browsers on
+      # flaky mobile connections often save it with a hole in the middle
+      # ("package invalid"). Split APKs get versionCode abi*1000 + build, so
+      # never go back to publishing the universal APK: it would be a downgrade.
+      - run: flutter build apk --release --split-per-abi
       - name: Package
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk dist/db-client-android.apk
+          out=build/app/outputs/flutter-apk
+          # Nearly every phone is arm64, so it gets the plain name the site links to.
+          cp $out/app-arm64-v8a-release.apk dist/db-client-android.apk
+          cp $out/app-armeabi-v7a-release.apk dist/db-client-android-arm32.apk
+          cp $out/app-x86_64-release.apk dist/db-client-android-x86_64.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: app/dist/db-client-android.apk
+          path: app/dist/db-client-android*.apk
 
   release:
     # Only tag pushes publish; manual runs just keep the artifacts.
@@ -223,6 +231,10 @@ jobs:
         run: |
           notes="src/.github/release-notes/${GITHUB_REF_NAME}.md"
           if [[ -f "$notes" ]]; then cp "$notes" notes.md; else : > notes.md; fi
+      # Lets people check a download before installing it.
+      - name: Checksums
+        working-directory: ${{ github.workspace }}/dist
+        run: sha256sum * > SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
