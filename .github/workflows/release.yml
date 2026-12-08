@@ -190,6 +190,22 @@ jobs:
           keyPassword=$PASSWORD
           keyAlias=$ALIAS
           EOF
+      - name: Android NDK
+        # Gradle fetches the NDK itself with no retry; a corrupt download
+        # ("Error reading Zip content") fails the whole build.
+        run: |
+          root=$(dirname "$(dirname "$(command -v flutter)")")
+          ndk=$(grep -rhoE 'ndkVersion[^"]*"[0-9.]+"' "$root/packages/flutter_tools/gradle" \
+            | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)
+          [[ -n "$ndk" ]] || { echo "::warning::NDK version not found; Gradle will fetch it"; exit 0; }
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          for i in 1 2 3; do
+            yes | "$sdkmanager" --install "ndk;$ndk" > /dev/null && exit 0
+            echo "::warning::NDK $ndk install failed (attempt $i)"
+            rm -rf "$ANDROID_HOME/ndk/$ndk"
+            sleep 15
+          done
+          exit 1
       - run: flutter build apk --release
       - name: Package
         run: |
