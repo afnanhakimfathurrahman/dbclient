@@ -1213,9 +1213,18 @@ class _FilterBarState extends State<_FilterBar> {
                     when identical(accepted, s)) {
                   _controller.value = value;
                 }
+                // Keep typing after the inserted word.
+                _focus.requestFocus();
               },
+              // Taps on the list aren't taps outside the field, so they
+              // don't take its focus.
               optionsViewBuilder: (context, onSelected, options) =>
-                  _SuggestionList(options: options, onSelected: onSelected),
+                  TextFieldTapRegion(
+                    child: _SuggestionList(
+                      options: options,
+                      onSelected: onSelected,
+                    ),
+                  ),
               fieldViewBuilder: (context, _, _, onFieldSubmitted) => TextField(
                 controller: _controller,
                 focusNode: _focus,
@@ -1258,6 +1267,8 @@ class _FilterBarState extends State<_FilterBar> {
                           ),
                   ),
                 ),
+                // Enter keeps the focus (the default drops it).
+                onEditingComplete: () {},
                 // Enter picks a suggestion while they show, else applies.
                 onSubmitted: (text) {
                   if (_shownOptions > 0) {
