@@ -32,26 +32,48 @@ Future<void> showExportDialog(
   String fileName = 'export',
   String? sql,
 }) {
+  final container = ProviderScope.containerOf(context, listen: false);
   final driver = connectionId == null
       ? null
-      : ProviderScope.containerOf(
-          context,
-          listen: false,
-        ).read(sqlDriverProvider(connectionId));
+      : container.read(sqlDriverProvider(connectionId));
+  // SQL INSERTs are written in the connection's dialect.
+  final dialect = driver?.dialect ?? postgresDialect;
+  final config = (container.read(connectionsProvider).value ?? const [])
+      .where((c) => c.id == connectionId)
+      .firstOrNull;
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (_) => _ExportDialog(
       result: result,
-      // SQL INSERTs are written in the connection's dialect.
-      dialect: driver?.dialect ?? postgresDialect,
-      tableName: defaultTableName ?? 'exported_data',
+      dialect: dialect,
+      tableName:
+          defaultTableName ??
+          (sql == null
+              ? null
+              : sourceTableName(sql, dialect, config?.defaultSchema)) ??
+          'exported_data',
       fileName: fileName,
       rerun: driver != null && sql != null && isReadOnlyQuery(sql)
           ? (driver, sql)
           : null,
     ),
   );
+}
+
+/// The schema-qualified table a single-table SELECT reads, for the SQL
+/// export's INSERT target: quoted names keep their quotes, unquoted ones
+/// stay as written, and [defaultSchema] fills in a missing schema. Null
+/// when [sql] doesn't read one table.
+String? sourceTableName(String sql, SqlDialect dialect, String? defaultSchema) {
+  final parts = selectSourceTable(sql);
+  if (parts == null) return null;
+  final names = [
+    if (parts.length == 1 && defaultSchema != null)
+      dialect.quoteIdent(defaultSchema),
+    for (final p in parts) p.quoted ? dialect.quoteIdent(p.name) : p.name,
+  ];
+  return names.join('.');
 }
 
 /// Thrown by an export's write when the user cancels it.

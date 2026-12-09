@@ -137,4 +137,37 @@ $body$ language plpgsql''';
       );
     });
   });
+
+  group('selectSourceTable', () {
+    String? names(String sql) =>
+        selectSourceTable(sql)
+            ?.map((p) => p.quoted ? '<${p.name}>' : p.name)
+            .join('.');
+
+    test('finds the table of a single-table select', () {
+      expect(names('select * from users'), 'users');
+      expect(
+        names('SELECT id FROM public.users WHERE id IN (1, 2)'),
+        'public.users',
+      );
+      expect(
+        names('select * from "My Schema"."Order" o order by a, b'),
+        '<My Schema>.<Order>',
+      );
+      expect(names('select * from [dbo].[t]]x] where 1 = 1'), '<dbo>.<t]x>');
+      expect(names('select * from `db`.t -- from x, y'), '<db>.t');
+    });
+
+    test('is null when rows do not come from one table', () {
+      expect(names('select * from a join b on a.id = b.id'), isNull);
+      expect(names('select * from a x, b y'), isNull);
+      expect(names('select * from a union select * from b'), isNull);
+      expect(names('select (select max(x) from b) from a'), isNull);
+      expect(names('select * from (select 1) s'), isNull);
+      expect(names('select * from generate_series(1, 3)'), isNull);
+      expect(names('with c as (select 1) select * from c'), isNull);
+      expect(names('select 1'), isNull);
+      expect(names('update t set a = 1'), isNull);
+    });
+  });
 }

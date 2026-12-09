@@ -334,6 +334,61 @@ bool isReadOnlyQuery(String sql) {
   ).hasMatch(code);
 }
 
+const _identPart =
+    r'(?:"(?:[^"]|"")+"|`(?:[^`]|``)+`|\[(?:[^\]]|\]\])+\]|'
+    r'[\p{L}_][\p{L}\p{N}_$#]*)';
+
+/// The table a plain single-table `SELECT … FROM [schema.]table` reads, as
+/// its name segments without quotes; null for joins, unions, subqueries and
+/// other statements, where the rows don't come from one table.
+List<({String name, bool quoted})>? selectSourceTable(String sql) {
+  final code = sql
+      .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ')
+      .replaceAll(RegExp(r'--[^\n]*'), ' ')
+      .replaceAll(RegExp(r"'(?:[^']|'')*'"), "''")
+      .trim();
+  final lower = code.toLowerCase();
+  if (!lower.startsWith(RegExp(r'select\b')) ||
+      RegExp(r'\bselect\b').allMatches(lower).length != 1 ||
+      RegExp(r'\bfrom\b').allMatches(lower).length != 1 ||
+      RegExp(r'\b(join|union|intersect|except|minus|apply)\b')
+          .hasMatch(lower)) {
+    return null;
+  }
+  final from = RegExp(
+    '\\bfrom\\s+($_identPart(?:\\s*\\.\\s*$_identPart)*)',
+    caseSensitive: false,
+    unicode: true,
+  ).firstMatch(code);
+  if (from == null) return null;
+  // `FROM a x, b y` reads two tables.
+  final rest = code.substring(from.end);
+  if (RegExp(
+    r'^(?:\s+(?:as\s+)?[\p{L}_][\p{L}\p{N}_$#]*)?\s*[,(]',
+    caseSensitive: false,
+    unicode: true,
+  ).hasMatch(rest)) {
+    return null;
+  }
+  return [
+    for (final m in RegExp(
+      _identPart,
+      unicode: true,
+    ).allMatches(from.group(1)!))
+      switch (m[0]!) {
+        final p when p.startsWith('"') || p.startsWith('`') => (
+          name: p.substring(1, p.length - 1).replaceAll(p[0] * 2, p[0]),
+          quoted: true,
+        ),
+        final p when p.startsWith('[') => (
+          name: p.substring(1, p.length - 1).replaceAll(']]', ']'),
+          quoted: true,
+        ),
+        final p => (name: p, quoted: false),
+      },
+  ];
+}
+
 /// How scripts for [engine] are split into statements.
 SqlBlocks sqlBlocksFor(DatabaseEngine? engine) => switch (engine) {
   DatabaseEngine.oracle => SqlBlocks.plsql,
