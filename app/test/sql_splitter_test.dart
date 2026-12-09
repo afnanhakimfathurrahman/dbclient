@@ -89,4 +89,52 @@ $body$ language plpgsql''';
       expect(statementAt('  -- nothing\n', 0), isNull);
     });
   });
+
+  group('findSqlParams', () {
+    List<String> names(String sql) => [
+      for (final p in findSqlParams(sql)) p.name,
+    ];
+
+    test('finds :name and numbers ? placeholders', () {
+      expect(names('select * from t where a = :id and b = ? and c = ?'), [
+        'id',
+        '1',
+        '2',
+      ]);
+    });
+
+    test('ignores strings, quoted names, comments and dollar bodies', () {
+      expect(
+        names(
+          "select ':a ?', \"b:c\", `d?` -- :e ?\n"
+          r'/* :f */ $$ :g ? $$ from t',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('ignores casts, assignments, trigger columns and jsonb operators', () {
+      expect(
+        names("select x::int, :new.id, a ?| b, a ?& b; v := 1; {p:UInt8}"),
+        isEmpty,
+      );
+    });
+
+    test('continues positional numbering across statements', () {
+      expect(
+        [for (final p in findSqlParams('? ?', firstPositional: 3)) p.name],
+        ['3', '4'],
+      );
+    });
+  });
+
+  group('bindSqlParams', () {
+    test('inserts values as typed, reusing a name, blank as NULL', () {
+      const sql = 'select :a, :a, ?, :b';
+      expect(
+        bindSqlParams(sql, findSqlParams(sql), {'a': "'x'", '1': '42'}),
+        "select 'x', 'x', 42, NULL",
+      );
+    });
+  });
 }

@@ -35,6 +35,7 @@ import 'script_files.dart';
 import 'tab_strip.dart';
 import 'welcome_view.dart';
 import 'sql_autocomplete.dart';
+import 'sql_params_dialog.dart';
 
 /// Editor tabs plus the active tab's editor and results.
 class Workspace extends ConsumerWidget {
@@ -140,13 +141,16 @@ class _EditorViewState extends ConsumerState<EditorView> {
       return;
     }
     final blocks = sqlBlocksFor(config.engine);
-    final statements = script
+    var statements = script
         ? tab.allStatements(blocks: blocks)
         : [?tab.currentStatement(blocks: blocks)];
     if (statements.isEmpty) {
       _snack('Nothing to run.');
       return;
     }
+    final bound = await _bindParams(statements);
+    if (bound == null || !mounted) return;
+    statements = bound;
     if (!await confirmSqlRun(context, config, statements) || !mounted) return;
     final driver = await connectSqlWithPrompt(context, ref, config);
     if (driver == null) return;
@@ -158,6 +162,35 @@ class _EditorViewState extends ConsumerState<EditorView> {
       // A statement that ignored the cancel still holds the connection.
       onAbandon: () => sessions.disconnect(config.id),
     );
+  }
+
+  /// [statements] with their `:name` / `?` parameters replaced by values
+  /// the user enters; null if they cancel.
+  Future<List<String>?> _bindParams(List<String> statements) async {
+    final params = <List<SqlParam>>[];
+    var positional = 1;
+    for (final sql in statements) {
+      final found = findSqlParams(sql, firstPositional: positional);
+      positional += found.where((p) => p.positional).length;
+      params.add(found);
+    }
+    final names = {
+      for (final list in params)
+        for (final p in list) p.name,
+    }.toList();
+    if (names.isEmpty) return statements;
+    final choice = await showSqlParamsDialog(
+      context,
+      names: names,
+      remembered: tab.paramValues,
+    );
+    if (choice == null) return null;
+    final values = choice.values;
+    if (values == null) return statements;
+    return [
+      for (final (i, sql) in statements.indexed)
+        bindSqlParams(sql, params[i], values),
+    ];
   }
 
   /// Generates SQL from a description with the AI assistant and puts it

@@ -230,6 +230,91 @@ bool _hasCode(String segment) {
   return false;
 }
 
+/// A parameter placeholder in a statement: `:name`, or `?` (named by its
+/// 1-based position among the `?`s run together).
+class SqlParam {
+  const SqlParam(this.name, this.start, this.end);
+
+  /// `name` for `:name`, `1`, `2`… for `?`.
+  final String name;
+  final int start;
+  final int end;
+
+  bool get positional => int.tryParse(name) != null;
+}
+
+final _paramName = RegExp(r'[A-Za-z_][A-Za-z0-9_]*');
+final _wordChar = RegExp(r'[A-Za-z0-9_]');
+
+/// The `:name` and `?` placeholders in [sql], outside strings, quoted
+/// identifiers, comments and dollar-quoted bodies. Skips `::` casts, `:=`,
+/// Oracle trigger `:new.`/`:old.` columns and PostgreSQL's `?|` / `?&`
+/// operators. `?` placeholders are numbered from [firstPositional].
+List<SqlParam> findSqlParams(String sql, {int firstPositional = 1}) {
+  final params = <SqlParam>[];
+  var positional = firstPositional;
+  var i = 0;
+  final n = sql.length;
+  while (i < n) {
+    final c = sql[i];
+    final next = i + 1 < n ? sql[i + 1] : '';
+    if (c == '-' && next == '-') {
+      i = _skipLineComment(sql, i);
+    } else if (c == '/' && next == '*') {
+      i = _skipBlockComment(sql, i);
+    } else if (c == "'") {
+      final escapes = i > 0 && (sql[i - 1] == 'E' || sql[i - 1] == 'e');
+      i = _skipQuoted(sql, i, "'", backslashEscapes: escapes);
+    } else if (c == '"' || c == '`') {
+      i = _skipQuoted(sql, i, c, backslashEscapes: false);
+    } else if (c == r'$') {
+      final tag = _dollarTagAt(sql, i);
+      if (tag != null) {
+        final close = sql.indexOf(tag, i + tag.length);
+        i = close == -1 ? n : close + tag.length;
+      } else {
+        i++;
+      }
+    } else if (c == ':' && next == ':') {
+      i += 2;
+    } else if (c == ':' && (i == 0 || !_wordChar.hasMatch(sql[i - 1]))) {
+      final name = _paramName.matchAsPrefix(sql, i + 1);
+      if (name == null || (name.end < n && sql[name.end] == '.')) {
+        i = name?.end ?? i + 1;
+        continue;
+      }
+      params.add(SqlParam(name.group(0)!, i, name.end));
+      i = name.end;
+    } else if (c == '?' && next != '|' && next != '&') {
+      params.add(SqlParam('${positional++}', i, i + 1));
+      i++;
+    } else {
+      i++;
+    }
+  }
+  return params;
+}
+
+/// [sql] with each of its [params] replaced by its value in [values],
+/// as typed (a SQL expression such as `'text'`, `42` or `now()`); a blank
+/// value becomes NULL.
+String bindSqlParams(
+  String sql,
+  List<SqlParam> params,
+  Map<String, String> values,
+) {
+  final out = StringBuffer();
+  var last = 0;
+  for (final p in params) {
+    final value = values[p.name]?.trim() ?? '';
+    out
+      ..write(sql.substring(last, p.start))
+      ..write(value.isEmpty ? 'NULL' : value);
+    last = p.end;
+  }
+  return (out..write(sql.substring(last))).toString();
+}
+
 /// Whether [sql] only reads, so running it again (e.g. to export every row)
 /// changes nothing. Conservative: it must start with a reading keyword and
 /// mention no writing one outside strings and comments, so a query that

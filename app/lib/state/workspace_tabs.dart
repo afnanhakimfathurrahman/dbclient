@@ -919,6 +919,9 @@ class EditorTab extends SavableScript {
   bool _running = false;
   bool get running => _running;
 
+  /// Last values entered for each query parameter, to prefill the next run.
+  final Map<String, String> paramValues = {};
+
   List<StatementOutcome> _outcomes = const [];
   List<StatementOutcome> get outcomes => _outcomes;
 
