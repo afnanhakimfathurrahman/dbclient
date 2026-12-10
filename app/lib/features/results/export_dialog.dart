@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart' hide XFile;
 import 'package:share_plus/share_plus.dart' as share show XFile;
@@ -17,7 +18,7 @@ import '../../drivers/sql_splitter.dart';
 import '../../state/providers.dart';
 
 /// Shows an export dialog with format selection, live preview, copy and
-/// save to file (share sheet on mobile).
+/// save to file (or share, on mobile).
 ///
 /// [defaultTableName] is the INSERT target for SQL export, already quoted;
 /// [fileName] is the suggested file name without extension. [sql] is the
@@ -112,14 +113,16 @@ Future<int> writeQuery(
 }
 
 /// Streams [write] into a file the user picks (desktop), or into a temporary
-/// file handed to the share sheet (mobile), so a large export never has to
-/// fit in memory. [write] runs only once a location is picked; a file it
-/// fails on is deleted. Returns a message to show, or null if cancelled.
+/// file that mobile copies to where the user picks or, with [toShareSheet],
+/// hands to the share sheet, so a large export never has to fit in memory.
+/// [write] runs only once a location is picked (desktop); a file it fails
+/// on is deleted. Returns a message to show, or null if cancelled.
 Future<String?> saveExport(
   BuildContext context, {
   required Future<void> Function(IOSink sink) write,
   required ExportFormat format,
   required String fileName,
+  bool toShareSheet = false,
 }) async {
   final name = '$fileName.${format.extension}';
   if (Platform.isAndroid || Platform.isIOS) {
@@ -128,6 +131,16 @@ Future<String?> saveExport(
     try {
       final file = File('${dir.path}${Platform.pathSeparator}$name');
       await _writeFile(file, write);
+      if (!toShareSheet) {
+        final saved = await FlutterFileDialog.saveFile(
+          params: SaveFileDialogParams(
+            sourceFilePath: file.path,
+            fileName: name,
+            mimeTypesFilter: [format.mimeType],
+          ),
+        );
+        return saved == null ? null : 'Saved $name';
+      }
       final result = await SharePlus.instance.share(
         ShareParams(
           files: [share.XFile(file.path, mimeType: format.mimeType)],
@@ -326,7 +339,7 @@ class _ExportDialogState extends State<_ExportDialog> {
     }
   }
 
-  Future<void> _save(BuildContext buttonContext) async {
+  Future<void> _save(BuildContext buttonContext, {bool share = false}) async {
     setState(() {
       _saving = true;
       _cancelled = false;
@@ -362,6 +375,7 @@ class _ExportDialogState extends State<_ExportDialog> {
               ),
         format: format,
         fileName: widget.fileName,
+        toShareSheet: share,
       );
       if (message == null || !mounted) return;
       navigator.pop();
@@ -614,6 +628,16 @@ class _ExportDialogState extends State<_ExportDialog> {
                 ),
           label: Text(_copied ? 'Copied!' : 'Copy'),
         ),
+        if (isMobile)
+          Builder(
+            builder: (buttonContext) => OutlinedButton.icon(
+              onPressed: _saving
+                  ? null
+                  : () => _save(buttonContext, share: true),
+              icon: const Icon(Icons.share_rounded, size: 16),
+              label: const Text('Share…'),
+            ),
+          ),
         Builder(
           builder: (buttonContext) => FilledButton.icon(
             onPressed: _saving ? null : () => _save(buttonContext),
@@ -622,11 +646,8 @@ class _ExportDialogState extends State<_ExportDialog> {
                     dimension: 14,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : Icon(
-                    isMobile ? Icons.share_rounded : Icons.save_alt_rounded,
-                    size: 16,
-                  ),
-            label: Text(isMobile ? 'Share…' : 'Save to file…'),
+                : const Icon(Icons.save_alt_rounded, size: 16),
+            label: Text(isMobile ? 'Save…' : 'Save to file…'),
           ),
         ),
       ],

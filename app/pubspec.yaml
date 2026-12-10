@@ -57,6 +57,7 @@ dependencies:
   oracledb: ^1.6.0
   pointycastle: ^4.0.0
   package_info_plus: ^10.2.2
+  flutter_file_dialog: ^3.3.6
 
 dev_dependencies:
   flutter_test:

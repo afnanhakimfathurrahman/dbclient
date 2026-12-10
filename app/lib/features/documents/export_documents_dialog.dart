@@ -149,7 +149,7 @@ class _ExportDocumentsDialogState extends State<_ExportDocumentsDialog> {
     return tab.streamAll(driver) ?? (throw StateError('Run the query first'));
   }
 
-  Future<void> _export() async {
+  Future<void> _export({bool share = false}) async {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     setState(() {
@@ -174,6 +174,7 @@ class _ExportDocumentsDialogState extends State<_ExportDocumentsDialog> {
             ? '${tab.collection}_${tab.skip + 1}-'
                   '${tab.skip + (tab.page?.documents.length ?? 0)}'
             : tab.collection,
+        toShareSheet: share,
       );
       if (message == null) {
         if (mounted) setState(() => _exporting = false);
@@ -285,6 +286,12 @@ class _ExportDocumentsDialogState extends State<_ExportDocumentsDialog> {
               : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
+        if (Platform.isAndroid || Platform.isIOS)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.share_rounded, size: 18),
+            label: const Text('Share'),
+            onPressed: _exporting ? null : () => _export(share: true),
+          ),
         FilledButton.icon(
           icon: _exporting
               ? const SizedBox.square(
