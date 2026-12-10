@@ -6,7 +6,7 @@ native app, with no account, no cloud and no server in between.
 
 **Website and downloads: <https://dbclient.is-my.app>**
 
-> The builds are not yet signed, so Windows and macOS warn
+> The builds are not yet signed, so Windows warns
 > you the first time you open the app (see [Install](#install)).
 
 ## Features
@@ -89,19 +89,6 @@ flutter build windows --release
 iscc /DAppVersion=0.1.0 windows\installer\db-client.iss   # -> build\installer\
 ```
 
-### macOS 12 or later (Apple silicon and Intel)
-
-1. Download `db-client-macos.zip`, unpack it and drag **DB Client** into
-   **Applications**.
-2. The app isn't notarized yet, so clear the download block once:
-
-   ```sh
-   xattr -dr com.apple.quarantine "/Applications/DB Client.app"
-   ```
-
-   Or open it once, then click **Open Anyway** in
-   **System Settings → Privacy & Security**.
-
 ### Linux (x64)
 
 ```sh
@@ -146,7 +133,7 @@ Builds are published as releases of this repo, and the website lives in
 - **CI** (`.github/workflows/ci.yml`): analyzer and tests on every push to
   `main` and every pull request.
 - **Release** (`.github/workflows/release.yml`): builds Windows (installer
-  and zip), macOS, Linux and Android, then publishes them as a release.
+  and zip), Linux and Android, then publishes them as a release.
   Set `version:` in `app/pubspec.yaml`, commit, and push
   a matching tag:
 
