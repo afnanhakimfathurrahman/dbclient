@@ -91,6 +91,7 @@ jobs:
             app/dist/db-client-windows-x64.zip
             app/dist/db-client-windows-x64-setup.exe
 
+  linux:
     needs: test
     runs-on: ubuntu-latest
     # Built on Ubuntu 22.04, so it also runs on older distributions.
