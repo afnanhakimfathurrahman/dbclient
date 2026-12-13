@@ -42,7 +42,7 @@ dependencies:
   drift: ^2.35.3
   path_provider: ^2.1.6
   path: ^1.9.1
-  uuid: ^4.6.0
+  uuid: ^4.7.0
   drift_flutter: ^0.3.1
   re_highlight: ^0.0.3
   file_selector: ^1.1.0
