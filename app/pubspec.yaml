@@ -38,7 +38,7 @@ dependencies:
   postgres: ^3.6.0
   flutter_secure_storage: ^11.2.0
   re_editor: ^0.10.0
-  two_dimensional_scrollables: ^0.5.6
+  two_dimensional_scrollables: ^0.5.9
   drift: ^2.35.3
   path_provider: ^2.1.6
   path: ^1.9.1
