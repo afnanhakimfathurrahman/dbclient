@@ -19,6 +19,7 @@ import '../../state/providers.dart';
 import '../connections/connection_dialog.dart';
 import '../editor/production_guard.dart';
 import '../connections/connection_transfer_dialog.dart';
+import '../documents/drop_collections_dialog.dart';
 import '../inspector/dialogs/column_dialog.dart';
 import '../inspector/dialogs/constraint_dialog.dart';
 import '../inspector/dialogs/index_dialog.dart';
@@ -770,6 +771,12 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
               onTap: () => _toggle('s:${config.id}:$database'),
               onContextMenu: _menuFor([
                 (
+                  'Collections',
+                  () async => ref
+                      .read(workspaceTabsProvider.notifier)
+                      .openCollections(config.id, database),
+                ),
+                (
                   'Open query editor',
                   () async => ref
                       .read(workspaceTabsProvider.notifier)
@@ -838,6 +845,11 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
                       child: Text('Query in editor'),
                     ),
                     PopupMenuItem(value: 'copy', child: Text('Copy name')),
+                    PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: 'drop',
+                      child: Text('Drop collection…'),
+                    ),
                   ],
                 );
                 switch (action) {
@@ -853,6 +865,15 @@ class _NavigatorPaneState extends ConsumerState<NavigatorPane> {
                         );
                   case 'copy':
                     await Clipboard.setData(ClipboardData(text: info.name));
+                  case 'drop':
+                    if (!mounted) return;
+                    await dropCollectionsWithConfirm(
+                      context,
+                      ref,
+                      config: config,
+                      database: database,
+                      names: [info.name],
+                    );
                 }
               },
             ),

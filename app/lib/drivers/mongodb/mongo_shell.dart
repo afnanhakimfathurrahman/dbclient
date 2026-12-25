@@ -275,10 +275,14 @@ class MongoShellResult {
     required this.page,
     required this.summary,
     this.database,
+    this.text,
   });
 
   final DocumentPage page;
   final String summary;
+
+  /// What a script printed (`print`, `console.log`), shown as text.
+  final String? text;
 
   /// Set by `use`: the database later statements run in.
   final String? database;
@@ -293,9 +297,26 @@ Future<MongoShellResult> runMongoStatement(
   String statement, {
   int limit = 50,
   int maxDocuments = 10000,
+}) => runParsedMongoStatement(
+  driver,
+  database,
+  parseMongoStatement(statement),
+  limit: limit,
+  maxDocuments: maxDocuments,
+);
+
+/// [runMongoStatement] for a parsed statement. With [all] (a script's
+/// `toArray()`), `find` and `aggregate` read every document instead of a
+/// page, and fail past [maxDocuments].
+Future<MongoShellResult> runParsedMongoStatement(
+  DocumentDriver driver,
+  String database,
+  MongoStatement parsed, {
+  int limit = 50,
+  int maxDocuments = 10000,
+  bool all = false,
 }) async {
   final watch = Stopwatch()..start();
-  final parsed = parseMongoStatement(statement);
   MongoShellResult done(
     List<Map<String, dynamic>> docs,
     String summary, {
@@ -338,6 +359,7 @@ Future<MongoShellResult> runMongoStatement(
         limit.clamp(1, maxDocuments),
         maxDocuments,
         done,
+        all: all,
       );
   }
 }
@@ -397,8 +419,9 @@ Future<MongoShellResult> _collectionMethod(
   MongoCollectionCall call,
   int limit,
   int maxDocuments,
-  _Done done,
-) async {
+  _Done done, {
+  bool all = false,
+}) async {
   final c = call.collection;
   final args = call.args;
   Map<String, dynamic> arg(int i, String what) =>
@@ -471,6 +494,10 @@ Future<MongoShellResult> _collectionMethod(
           await driver.runCommand(database, {'explain': find}),
         ], 'Query plan');
       }
+      if (all) {
+        final docs = await _cursorAll(driver, database, find, maxDocuments);
+        return done(docs, '${docs.length} document(s)');
+      }
       final requested = find['limit'] as int?;
       final shown = requested == null || requested <= 0
           ? limit
@@ -525,15 +552,27 @@ Future<MongoShellResult> _collectionMethod(
         'pipeline': [
           ...stages,
           // One extra document tells whether there are more.
-          if (!writes && !explain) {r'$limit': limit + 1},
+          if (!writes && !explain && !all) {r'$limit': limit + 1},
         ],
-        'cursor': explain ? <String, dynamic>{} : {'batchSize': limit + 1},
+        'cursor': explain || all
+            ? <String, dynamic>{}
+            : {'batchSize': limit + 1},
         ...arg(1, 'the options'),
       };
       if (explain) {
         return done([
           await driver.runCommand(database, {'explain': command}),
         ], 'Query plan');
+      }
+      if (all) {
+        final docs = await _cursorAll(driver, database, command, maxDocuments);
+        return done(
+          docs,
+          writes
+              ? 'Pipeline written to '
+                    '${stages.last[r'$out'] ?? stages.last[r'$merge']}'
+              : '${docs.length} document(s)',
+        );
       }
       final cursor = await _cursor(driver, database, command, limit + 1);
       final more = cursor.docs.length > limit;
@@ -789,6 +828,46 @@ Future<({List<Map<String, dynamic>> docs})> _cursor(
   return (docs: docs.length > max ? docs.sublist(0, max) : docs);
 }
 
+/// Runs a cursor command and reads all its batches. Throws past [max]
+/// documents, after closing the cursor.
+Future<List<Map<String, dynamic>>> _cursorAll(
+  DocumentDriver driver,
+  String database,
+  Map<String, dynamic> command,
+  int max,
+) async {
+  var reply = await driver.runCommand(database, command);
+  final docs = <Map<String, dynamic>>[];
+  while (true) {
+    final cursor = reply['cursor'] as Map?;
+    docs.addAll(_docs(cursor?['firstBatch'] ?? cursor?['nextBatch']));
+    final id = cursor?['id'];
+    final open = id != null && '$id' != '0';
+    final ns = '${cursor?['ns'] ?? ''}';
+    final collection = ns.substring(ns.indexOf('.') + 1);
+    if (docs.length > max) {
+      if (open) {
+        try {
+          await driver.runCommand(database, {
+            'killCursors': collection,
+            'cursors': [id],
+          });
+        } on DriverException {
+          // The server closes idle cursors itself.
+        }
+      }
+      throw DriverException(
+        'More than $max documents; add a limit or a narrower filter',
+      );
+    }
+    if (!open) return docs;
+    reply = await driver.runCommand(database, {
+      'getMore': id,
+      'collection': collection,
+    });
+  }
+}
+
 void _checkWriteReply(Map<String, dynamic> reply) {
   final errors = reply['writeErrors'];
   if (errors is List && errors.isNotEmpty) {
@@ -974,6 +1053,7 @@ String mongoQueryTemplate(String? collection) {
   return '''
 // MongoDB query — mongosh syntax. Ctrl+Enter runs the statement at the
 // cursor, Ctrl+Shift+Enter runs them all. Statements end with ";".
+// Scripts work too: const, functions, loops, printjson(…), getSiblingDB(…).
 
 $coll.find(
   {

@@ -329,6 +329,7 @@ Color? connectionColor(List<ConnectionConfig> list, String id) {
 IconData tabIcon(WorkspaceTab tab) => switch (tab) {
   InspectorTab() => Icons.table_chart_rounded,
   CollectionTab() => Icons.data_object_rounded,
+  CollectionsTab() => Icons.storage_rounded,
   MongoEditorTab() => Icons.terminal_rounded,
   RedisTab() => Icons.bolt_rounded,
   SessionsTab() => Icons.monitor_heart_outlined,

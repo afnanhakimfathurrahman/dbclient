@@ -103,7 +103,14 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
       _snack('This tab\'s connection no longer exists.');
       return;
     }
-    final statements = script ? tab.allStatements() : [?tab.currentStatement()];
+    // Scripts with JavaScript (constants, functions, printjson…) run as one
+    // program; plain statements run one by one.
+    final program = tab.javaScriptToRun(script: script);
+    final statements = program != null
+        ? [program]
+        : script
+        ? tab.allStatements()
+        : [?tab.currentStatement()];
     if (statements.isEmpty) {
       _snack('Nothing to run.');
       return;
@@ -115,12 +122,13 @@ class _MongoEditorViewState extends ConsumerState<MongoEditorView> {
     final driver = await connectWithPrompt(context, ref, config);
     if (driver is! DocumentDriver || !mounted) return;
     final sessions = ref.read(sessionsProvider.notifier);
-    await tab.run(
-      statements,
-      driver,
-      // A command that ignored the cancel still holds the connection.
-      onAbandon: () => sessions.disconnect(config.id),
-    );
+    // A command that ignored the cancel still holds the connection.
+    Future<void> abandon() => sessions.disconnect(config.id);
+    if (program != null) {
+      await tab.runJavaScript(program, driver, onAbandon: abandon);
+    } else {
+      await tab.run(statements, driver, onAbandon: abandon);
+    }
     // Writes and drops change what the navigator shows.
     if (!mounted) return;
     ref.invalidate(collectionsProvider((tab.connectionId, tab.database)));
@@ -600,6 +608,15 @@ class _MongoResultsState extends State<_MongoResults> {
       );
     }
     final page = result.page;
+    if (result.text case final text? when page.documents.isEmpty) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(14),
+        child: SelectableText(
+          text,
+          style: monoStyle.copyWith(fontSize: 12.5, height: 1.4),
+        ),
+      );
+    }
     if (page.documents.isEmpty) {
       return Center(
         child: Text(

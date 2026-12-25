@@ -41,11 +41,15 @@ native app, with no account, no cloud and no server in between.
   MySQL; running queries on ClickHouse).
 - **MongoDB.** A Compass-style document view with an expandable JSON tree;
   edit documents in mongosh syntax and only the changed fields are saved.
+  A Collections page per database lists sizes and indexes, and drops one or
+  several collections after you type the name to confirm.
 - **MongoDB query editor.** Write native mongosh queries
   (`db.users.find({…}).sort({…}).limit(20)`, `aggregate`, `countDocuments`,
   `distinct`, inserts, updates, deletes, `runCommand`) with autocomplete for
   collections, methods, operators and field names. New editors start from a
-  full query template.
+  full query template. mongosh scripts run too: `const`, functions, loops,
+  `printjson`, `db.getSiblingDB(…)`, `Date.now()`, `Math.*`, each printed
+  result in its own tab.
 - **Redis.** Key browser for strings, hashes, lists, sets, sorted sets and
   streams, plus a command console.
 - **Private by design.** The app connects straight to your database.
