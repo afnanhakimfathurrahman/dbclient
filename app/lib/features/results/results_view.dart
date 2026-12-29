@@ -1229,14 +1229,48 @@ class _ResultGridState extends State<ResultGrid> {
   }
 
   Widget _header(int column) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final info = result.columns[column];
     final (sortColumn, ascending) = widget.onSort == null
         ? (_sortColumn, _ascending)
         : (widget.sortedBy?.$1, widget.sortedBy?.$2 ?? true);
     final sorted = sortColumn == column;
 
+    return Stack(
+      children: [
+        Positioned.fill(child: _headerLabel(column, info, sorted, ascending)),
+        // Drag handle on the right edge to resize the column.
+        Positioned(
+          top: 0,
+          bottom: 0,
+          right: 0,
+          width: 8,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.resizeColumn,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragUpdate: (d) => setState(() {
+                _widths[column] = (_widths[column] + d.delta.dx).clamp(
+                  40.0,
+                  2000.0,
+                );
+              }),
+              onDoubleTap: () => setState(
+                () => _widths[column] = _measureColumns()[column],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _headerLabel(
+    int column,
+    ResultColumn info,
+    bool sorted,
+    bool ascending,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
     return InkWell(
       onTap: () => _sortBy(column),
       child: Padding(
